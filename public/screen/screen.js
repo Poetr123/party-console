@@ -1,8 +1,5 @@
-//Untuk screen logic
-
 const socket = io();
 
-//Untuk global socket
 window.socket = socket;
 window.currentGameStartData = null;
 window.currentGameFinishData = null;
@@ -10,6 +7,8 @@ window.currentGameFinishData = null;
 let activeSessionKey = null;
 let winnerFallbackTimer = null;
 let activeGameId = null;
+let catalog = [];
+let primaryScreen = false;
 
 const screenRoot =
   document.getElementById("screen");
@@ -17,26 +16,25 @@ const screenRoot =
 const headerRoot =
   document.getElementById("header");
 
-socket.emit("device:register", {
-  type: "screen"
+socket.on("connect", () => socket.emit("device:register", { type: "screen" }));
+socket.on("disconnect", () => {
+  primaryScreen = false;
+  leaveGame();
+  document.getElementById("connectionStatus").textContent = "Menyambung kembali…";
 });
 
-//Untuk key session
 function sessionKeyOf(gameId, matchId, mapId) {
   return `${gameId || "none"}:${matchId || "none"}:${mapId || "none"}`;
 }
 
-//Untuk mode game
 function enterGameMode() {
   document.body.classList.add("game-mode");
 }
 
-//Untuk mode lobby
 function leaveGameMode() {
   document.body.classList.remove("game-mode");
 }
 
-//Untuk hapus timer winner
 function clearWinnerFallback() {
   if (winnerFallbackTimer) {
     clearTimeout(winnerFallbackTimer);
@@ -44,24 +42,21 @@ function clearWinnerFallback() {
   }
 }
 
-//Untuk show header
 function setHeaderVisible(visible) {
   if (headerRoot) {
     headerRoot.style.display = visible ? "block" : "none";
   }
 }
 
-//Untuk show lobby
 function setLobbyVisible(visible) {
   const lobbySection =
     document.getElementById("lobbySection");
 
   if (lobbySection) {
-    lobbySection.style.display = visible ? "block" : "none";
+    lobbySection.style.display = visible ? "grid" : "none";
   }
 }
 
-//Untuk show game
 function setGameVisible(visible) {
   const gameContainer =
     document.getElementById("gameContainer");
@@ -71,7 +66,6 @@ function setGameVisible(visible) {
   }
 }
 
-//Untuk show setup
 function setSetupVisible(visible) {
   const setupOverlay =
     document.getElementById("setupOverlay");
@@ -81,7 +75,6 @@ function setSetupVisible(visible) {
   }
 }
 
-//Untuk full screen game
 function setGameLayout(isGame) {
   if (screenRoot) {
     screenRoot.style.padding = isGame ? "0" : "";
@@ -99,29 +92,6 @@ function setGameLayout(isGame) {
   setGameVisible(isGame);
 }
 
-//Untuk daftar map
-function getChoices() {
-  if (window.getTankMapChoices) {
-    return window.getTankMapChoices();
-  }
-
-  return [
-    { id: "crossfire", name: "Crossfire", description: "Jalur silang di tengah." },
-    { id: "fortress", name: "Fortress", description: "Benteng pusat dengan jalur sempit." },
-    { id: "split_valley", name: "Split Valley", description: "Arena terbelah dua." },
-    { id: "maze_ruins", name: "Maze Ruins", description: "Lorong sempit dan rawan jebakan." },
-    { id: "chaos_field", name: "Chaos Field", description: "Obstacle acak di mana-mana." },
-    { id: "random", name: "Random Map", description: "Map dipilih acak saat game dimulai.", random: true }
-  ];
-}
-
-//Untuk ambil map by index
-function getMapByIndex(index) {
-  const choices = getChoices();
-  return choices[Math.max(0, Math.min(index, choices.length - 1))];
-}
-
-//Untuk render lobby
 function renderLobby(data) {
   const gameRow =
     document.getElementById("gameRow");
@@ -129,7 +99,8 @@ function renderLobby(data) {
   const selectedGameIndex =
     data.selectedGameIndex || 0;
 
-  //Untuk render player slot
+  document.getElementById("playerCount").textContent = `${data.players.length} / 4`;
+
   for (let i = 0; i < 4; i++) {
     const slot =
       document.getElementById(`slot-${i}`);
@@ -141,27 +112,19 @@ function renderLobby(data) {
     const player = data.players[i];
 
     if (!player) {
-      slot.innerText = `[${i + 1}] Waiting...`;
+      slot.textContent = "Slot kosong";
+      slot.classList.add("empty");
       continue;
     }
 
-    let text = `[${i + 1}] ${player.name}`;
-
-    if (player.id === data.hostId) {
-      text += " (HOST)";
-      slot.classList.add("host");
-    }
-
-    const readyText =
-      player.isReady ? "[READY]" : "[NOT READY]";
-
-    slot.innerHTML =
-      `${text} <span class="${
-        player.isReady ? "ready" : "not-ready"
-      }">${readyText}</span>`;
+    const name = document.createElement("span");
+    name.textContent = player.name + (player.id === data.hostId ? " · Host" : "");
+    const ready = document.createElement("span");
+    ready.className = player.isReady ? "ready" : "not-ready";
+    ready.textContent = player.isReady ? "Siap" : "Belum siap";
+    slot.replaceChildren(name, ready);
   }
 
-  //Untuk render game list
   if (data.games && gameRow) {
     gameRow.innerHTML = "";
 
@@ -173,13 +136,19 @@ function renderLobby(data) {
         card.classList.add("game-selected");
       }
 
-      card.innerText = game.name;
+      card.dataset.game = game.id;
+      const art = createGamePreview(game);
+      const title = document.createElement("h3");
+      title.textContent = game.name;
+      const summary = document.createElement("p");
+      summary.textContent = game.description;
+      card.append(art, title, summary);
+      if (index === selectedGameIndex) card.setAttribute("aria-current", "true");
       gameRow.appendChild(card);
     });
   }
 }
 
-//Untuk render setup overlay
 function renderSetupOverlay(data) {
   const setup = data.setup || {};
   const phase = data.phase || "lobby";
@@ -207,50 +176,57 @@ function renderSetupOverlay(data) {
     !setupHint
   ) return;
 
-  //Untuk hide setup saat lobby atau game
+  setupOverlay.classList.toggle("show-guide", phase === "guide");
+  if (phase === "guide") {
+    const game = data.games.find((entry) => entry.id === setup.gameId);
+    if (!game || !data.guide) return;
+    setSetupVisible(true);
+    setupTitle.textContent = `Cara bermain · ${game.name}`;
+    setupSubtitle.textContent = "";
+    renderGameGuide(setupBody, game, data.guide.page);
+    const pages = game.guidePages?.length;
+    const navigation = pages > 1 ? `Joystick kiri/kanan · Halaman ${data.guide.page + 1}/${pages} · ` : "";
+    setupHint.textContent = `${navigation}A lanjut · ${data.guide.votes.length}/${data.guide.required} pemain · B kembali`;
+    return;
+  }
+
+  delete setupBody.dataset.guideGame;
   if (phase === "lobby" || phase === "inGame") {
     setSetupVisible(false);
     return;
   }
 
-  //Untuk bot count
   if (phase === "botCount") {
     setSetupVisible(true);
 
     setupTitle.innerText = "Pilih jumlah bot";
-    setupSubtitle.innerText = "Joystick kiri/kanan untuk ubah angka. Tekan A untuk lanjut ke map.";
-    setupHint.innerText = `Minimal ${setup.minBotCount ?? 0}, maksimal ${setup.maxBotCount ?? 4}.`;
+    setupSubtitle.innerText = "Joystick kiri/kanan · Atur jumlah";
+    setupHint.textContent = "A lanjut · B kembali";
 
     const botCount = Number(setup.botCount || 0);
 
     setupBody.innerHTML = `
       <div class="bot-counter">
         <div class="bot-count-number">${botCount}</div>
-        <div class="bot-count-range">Bot sekarang</div>
       </div>
     `;
 
     return;
   }
 
-  //Untuk map select
   if (phase === "mapSelect") {
     setSetupVisible(true);
 
-    const choices = getChoices();
-    const selectedMap = getMapByIndex(setup.mapIndex || 0) || choices[0];
+    const choices = setup.mapChoices || [];
+    const selectedMap = choices[setup.mapIndex] || choices[0];
+    if (!selectedMap) return;
 
-    setupTitle.innerText = "Pilih map";
-    setupSubtitle.innerText = "Joystick atas/bawah untuk scroll map. Tekan A untuk mulai game.";
-    setupHint.innerText = "Ada 5 map unik + Random map. Tekan B untuk kembali ke bot.";
-
-    const previewMap =
-      selectedMap && selectedMap.random
-        ? choices[Math.floor(Math.random() * Math.max(1, choices.length - 1))]
-        : selectedMap;
-
-    const actualPreview = previewMap || choices[0];
-    const miniMap = actualPreview && actualPreview.random ? null : actualPreview;
+    setupTitle.textContent = "Pilih arena";
+    setupSubtitle.textContent = "Joystick atas/bawah · Pilih arena";
+    setupHint.textContent = "A mulai · B kembali · Semua pemain harus siap";
+    const miniMap = selectedMap.random ? null : selectedMap;
+    const mapWidth = miniMap?.width || miniMap?.worldWidth || 1800;
+    const mapHeight = miniMap?.height || miniMap?.worldHeight || 1000;
 
     setupBody.innerHTML = `
       <div class="map-preview-wrap">
@@ -258,16 +234,15 @@ function renderSetupOverlay(data) {
           <div class="map-preview-title">${selectedMap.name || "Map"}</div>
           <div class="map-preview-desc">${selectedMap.description || ""}</div>
 
-          <div class="map-mini">
-            <div class="map-mini-grid"></div>
+          <div class="map-mini" style="aspect-ratio: ${mapWidth} / ${mapHeight}" data-shape="${miniMap?.shape || ""}" data-map="${selectedMap.id}">
             ${
               miniMap
                 ? `
-                  ${(miniMap.obstacles || []).map((o) => {
-                    const left = (o.x / 1800) * 100;
-                    const top = (o.y / 1000) * 100;
-                    const width = (o.w / 1800) * 100;
-                    const height = (o.h / 1000) * 100;
+                  ${(miniMap.obstacles || miniMap.walls || []).map((o) => {
+                    const left = (o.x / mapWidth) * 100;
+                    const top = (o.y / mapHeight) * 100;
+                    const width = (o.w / mapWidth) * 100;
+                    const height = (o.h / mapHeight) * 100;
 
                     return `
                       <div
@@ -283,8 +258,8 @@ function renderSetupOverlay(data) {
                   }).join("")}
 
                   ${(miniMap.spawns || []).map((s) => {
-                    const left = (s.x / 1800) * 100;
-                    const top = (s.y / 1000) * 100;
+                    const left = (s.x / mapWidth) * 100;
+                    const top = (s.y / mapHeight) * 100;
 
                     return `
                       <div
@@ -299,7 +274,7 @@ function renderSetupOverlay(data) {
                 `
                 : `
                   <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:22px;font-weight:bold;letter-spacing:1px;">
-                    RANDOM MAP
+                    ARENA ACAK
                   </div>
                 `
             }
@@ -316,38 +291,54 @@ function renderSetupOverlay(data) {
       </div>
     `;
 
+    if (setup.gameId === "train" && miniMap) {
+      renderTrainRoutePreview(setupBody.querySelector(".map-mini"), miniMap);
+    }
+
     return;
   }
 
   setSetupVisible(false);
 }
 
-//Untuk tampilkan IP controller
-socket.on("server:info", (data) => {
-  const ipDiv = document.getElementById("ip");
+socket.on("connect", async () => {
+  const status = document.getElementById("inviteStatus");
+  try {
+    const response = await fetch("/room-invite");
+    if (!response.ok) throw new Error("Undangan tidak tersedia");
+    const { url, qr } = await response.json();
+    const link = document.getElementById("controllerLink");
+    const manual = document.getElementById("manualInvite");
+    link.href = url;
+    link.textContent = url;
+    manual.hidden = false;
 
-  if (!ipDiv) return;
-
-  const port = data?.port || 3435;
-
-  ipDiv.innerText =
-    `Connect Controller: http://${data.ip}:${port}/controller`;
+    const image = document.getElementById("roomQr");
+    image.hidden = !qr;
+    if (qr) image.src = qr;
+    else manual.open = true;
+    status.textContent = qr ? "" : "QR belum tersedia.";
+  } catch {
+    status.textContent = "Undangan belum tersedia. Muat ulang layar untuk mencoba lagi.";
+  }
 });
 
-//Untuk update lobby
 socket.on("lobby:update", (data) => {
+  primaryScreen = data.screenId === socket.id;
+  document.getElementById("connectionStatus").textContent = primaryScreen ? "Jaringan lokal" : "Layar pendamping";
+  catalog = data.games;
   renderLobby(data);
   renderSetupOverlay(data);
 
   const inSetup =
+    data.phase === "guide" ||
     data.phase === "botCount" ||
     data.phase === "mapSelect";
 
   const inGame =
-    data.phase === "inGame" &&
+    primaryScreen && data.phase === "inGame" &&
     !!data.currentGameId;
 
-  //Untuk setup mode
   if (inSetup) {
     setHeaderVisible(true);
     setLobbyVisible(true);
@@ -356,7 +347,6 @@ socket.on("lobby:update", (data) => {
     return;
   }
 
-  //Untuk game mode
   if (inGame) {
     enterGame(
       data.currentGameId,
@@ -368,13 +358,11 @@ socket.on("lobby:update", (data) => {
     return;
   }
 
-  //Untuk balik lobby
   if (activeSessionKey && data.phase === "lobby") {
     leaveGame();
     return;
   }
 
-  //Untuk lobby biasa
   setHeaderVisible(true);
   setLobbyVisible(true);
   setGameVisible(false);
@@ -382,15 +370,13 @@ socket.on("lobby:update", (data) => {
   leaveGameMode();
 });
 
-//Untuk popup message
 socket.on("popup:message", (message) => {
-  alert(message);
+  const notice = document.getElementById("notice");
+  notice.textContent = message;
+  setTimeout(() => { if (notice.textContent === message) notice.textContent = ""; }, 3500);
 });
 
-//Untuk start game
 socket.on("game:start", (data) => {
-  console.log("Game starting:", data.gameId);
-
   enterGame(
     data.gameId,
     data.players,
@@ -400,9 +386,8 @@ socket.on("game:start", (data) => {
   );
 });
 
-//Untuk masuk game mode
 function enterGame(gameId, players, botCount = 0, matchId = null, mapId = null) {
-  if (!gameId) return;
+  if (!gameId || !primaryScreen) return;
 
   const normalizedPlayers = Array.isArray(players) ? players : [];
   const nextSessionKey = sessionKeyOf(gameId, matchId, mapId);
@@ -415,9 +400,8 @@ function enterGame(gameId, players, botCount = 0, matchId = null, mapId = null) 
     botCount: Number(botCount) || 0
   };
 
-  window.currentGameFinishData = null;
-
   const shouldReload = activeSessionKey !== nextSessionKey;
+  if (shouldReload) window.currentGameFinishData = null;
 
   activeGameId = gameId;
   activeSessionKey = nextSessionKey;
@@ -425,7 +409,7 @@ function enterGame(gameId, players, botCount = 0, matchId = null, mapId = null) 
   setGameLayout(true);
 
   if (shouldReload && window.GameLoader) {
-    window.GameLoader.loadGame(gameId);
+    window.GameLoader.loadGame(catalog.find((game) => game.id === gameId));
   }
 
   window.dispatchEvent(
@@ -441,7 +425,6 @@ function enterGame(gameId, players, botCount = 0, matchId = null, mapId = null) 
   );
 }
 
-//Untuk keluar game mode
 function leaveGame() {
   activeGameId = null;
   activeSessionKey = null;
@@ -465,9 +448,8 @@ function leaveGame() {
   }
 }
 
-//Untuk game update realtime
 socket.on("game:update", (data) => {
-  if (!data || !data.gameId) return;
+  if (!data || !activeSessionKey || data.matchId !== window.currentGameStartData?.matchId) return;
 
   const currentId =
     window.currentGameStartData
@@ -497,8 +479,8 @@ socket.on("game:update", (data) => {
   );
 });
 
-//Untuk game finish
 socket.on("game:finish", (data) => {
+  if (!activeSessionKey || data?.matchId !== window.currentGameStartData?.matchId) return;
   window.currentGameFinishData = {
     reason: data?.reason || "winner",
     matchId: data?.matchId || window.currentGameStartData?.matchId || null,
@@ -521,7 +503,6 @@ socket.on("game:finish", (data) => {
   }, 5600);
 });
 
-//Untuk game end
 socket.on("game:end", () => {
   clearWinnerFallback();
   leaveGame();

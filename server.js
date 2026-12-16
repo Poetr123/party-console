@@ -1,68 +1,68 @@
-//Untuk auto detect IP address
-
-const os = require("os");
+const os = require("node:os");
+const path = require("node:path");
+const { randomUUID } = require("node:crypto");
 const express = require("express");
-const http = require("http");
+const http = require("node:http");
 const { Server } = require("socket.io");
-
+const QRCode = require("qrcode");
 const games = require("./games");
-const {
-  getTankMapChoices,
-  resolveTankMapChoice
-} = require("./public/shared/tankMaps.js");
+const powers = require("./public/shared/powerups");
 
-//Untuk cari IP lokal
-function getLocalIP() {
-  const interfaces = os.networkInterfaces();
-  let fallbackIP = "localhost";
-
-  for (const name in interfaces) {
-    for (const net of interfaces[name]) {
-      //Skip IPv6
-      if (net.family !== "IPv4") continue;
-
-      //Skip localhost
-      if (net.internal) continue;
-
-      const ip = net.address;
-
-      //Prioritas hotspot
-      if (ip.startsWith("10.")) return ip;
-
-      //Prioritas LAN
-      if (ip.startsWith("192.168.")) return ip;
-
-      //Prioritas lain
-      if (ip.startsWith("172.")) return ip;
-
-      fallbackIP = ip;
-    }
-  }
-
-  return fallbackIP;
-}
-
-//Server utama
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, {
-  cors: {
-    origin: "*"
-  }
+const io = new Server(server, { pingInterval: 6000, pingTimeout: 6000 });
+const PORT = Number(process.env.PORT || 0);
+
+function getLocalIPs() {
+  const addresses = Object.values(os.networkInterfaces()).flat()
+    .filter((net) => net && net.family === "IPv4" && !net.internal);
+  // Prioritas IP jaringan lokal
+  const priority = (ip) => ip.startsWith("192.168.") ? 0 : ip.startsWith("10.") ? 1 : 2;
+  return [...new Set(addresses.map((net) => net.address))]
+    .sort((a, b) => priority(a) - priority(b));
+}
+
+const mobileAgent = /Android|iPhone|iPad|iPod|Mobile|Tablet|Silk|Kindle|PlayBook|BlackBerry|HarmonyOS|Smart[- ]?TV|HbbTV|Tizen|Web[O0]S|PlayStation|Xbox|Nintendo/i;
+
+app.get("/", (req, res) => {
+  res.vary("User-Agent");
+  res.vary("Sec-CH-UA-Mobile");
+  const isController = req.get("Sec-CH-UA-Mobile") === "?1" || mobileAgent.test(req.get("User-Agent") || "");
+  const page = isController ? "controller" : "screen";
+  res.sendFile(path.join(__dirname, "public", page, "index.html"));
 });
+app.get("/room-invite", async (req, res) => {
+  const host = req.hostname;
+  const localScreen = /^(?:localhost|127\.|\[::1\]$)/i.test(host);
+  // Alamat QR di layar utama
+  const address = localScreen ? getLocalIPs()[0] || host : host;
+  const origin = new URL(`http://${address}`);
+  origin.port = server.address().port;
+  const url = new URL("/controller/", origin).href;
 
-//Untuk port random dari OS
-const PORT = 0;
+  let qr = null;
+  try {
+    qr = await QRCode.toDataURL(url, { width: 320, color: { dark: "#23271b", light: "#ffffff" } });
+  } catch (error) {
+    console.warn("QR room gagal dibuat:", error.message);
+  }
+  res.json({ url, qr });
+});
+app.use(express.static(path.join(__dirname, "public")));
 
-//Untuk static files
-app.use(express.static("public"));
+const catalog = games.map(({ id, name, description, guide, guidePages, controls, playable, client }) => (
+  { id, name, description, guide, guidePages, controls, playable, client, powers: powers[id] || [] }
+));
+let screenId = null;
+const screens = new Set();
 
-//Untuk data room
 const room = {
   players: [],
   hostId: null,
   selectedGameIndex: 0,
   phase: "lobby",
+  guideVotes: new Set(),
+  guidePage: 0,
   setup: {
     gameId: null,
     botCount: 0,
@@ -71,33 +71,21 @@ const room = {
   lastMoveTime: 0,
   currentGame: null,
   matchEnding: false,
-  matchWinner: null,
   finishTimer: null
 };
 
-//Untuk ambil player input realtime
 app.get("/players-state", (req, res) => {
-  res.json(
-    room.players.map((p) => ({
-      id: p.id,
-      name: p.name,
-      isHost: p.isHost,
-      isReady: p.isReady,
-      input: {
-        x: p.input?.x ?? 0,
-        y: p.input?.y ?? 0,
-        shootQueue: p.input?.shootQueue ?? 0
-      }
-    }))
-  );
+  res.json(room.players.map(publicPlayer));
 });
 
-//Generate id
 function generateId() {
-  return Math.random().toString(36).substr(2, 9);
+  return randomUUID();
 }
 
-//Untuk data player yang dikirim ke client
+function cleanName(value) {
+  return (typeof value === "string" ? value.trim().slice(0, 12) : "") || "Player";
+}
+
 function publicPlayer(player) {
   return {
     id: player.id,
@@ -107,35 +95,36 @@ function publicPlayer(player) {
     input: {
       x: player.input?.x ?? 0,
       y: player.input?.y ?? 0,
-      shootQueue: player.input?.shootQueue ?? 0
+      shootQueue: player.input?.shootQueue ?? 0,
+      altQueue: player.input?.altQueue ?? 0
     }
   };
 }
 
-//Untuk cek semua ready
 function allPlayersReady() {
   if (room.players.length === 0) return false;
   return room.players.every((p) => p.isReady);
 }
 
-//Untuk batas bot
 function getBotLimits() {
   const humanCount = room.players.length;
   const minBotCount = humanCount === 1 ? 1 : 0;
-  const maxBotCount = 4;
+  const maxBotCount = 4 - humanCount;
   return { minBotCount, maxBotCount };
 }
 
-//Untuk bot count awal
 function getDefaultBotCount() {
   const { minBotCount, maxBotCount } = getBotLimits();
-  const suggested = Math.max(minBotCount, 4 - room.players.length);
-  return Math.max(minBotCount, Math.min(maxBotCount, suggested));
+  return Math.max(minBotCount, maxBotCount);
 }
 
-//Untuk setup state
+function getMapChoices() {
+  return games.find((game) => game.id === room.setup.gameId)?.mapChoices() || [];
+}
+
 function getSetupState() {
-  const choices = getTankMapChoices();
+  const { minBotCount, maxBotCount } = getBotLimits();
+  const choices = getMapChoices();
   const safeMapIndex = Math.max(
     0,
     Math.min(room.setup.mapIndex || 0, choices.length - 1)
@@ -143,29 +132,29 @@ function getSetupState() {
 
   return {
     gameId: room.setup.gameId,
-    botCount: room.setup.botCount,
+    botCount: Math.max(minBotCount, Math.min(maxBotCount, room.setup.botCount)),
     mapIndex: safeMapIndex,
     mapChoices: choices,
-    minBotCount: getBotLimits().minBotCount,
-    maxBotCount: getBotLimits().maxBotCount
+    minBotCount,
+    maxBotCount
   };
 }
 
-//Untuk broadcast host
-function broadcastHostUpdate() {
-  io.emit("host:update", {
-    hostId: room.hostId
-  });
-}
-
-//Untuk broadcast lobby
 function broadcastLobby() {
+  const required = room.players.length > 2 ? 2 : 1;
+  const votes = room.players.filter((player) => room.guideVotes.has(player.id)).map((player) => player.id);
+  if (room.phase === "guide" && votes.length >= required) {
+    room.phase = "botCount";
+    room.guideVotes.clear();
+  }
   io.emit("lobby:update", {
     players: room.players.map(publicPlayer),
     hostId: room.hostId,
-    games: games,
+    games: catalog,
+    screenId,
     selectedGameIndex: room.selectedGameIndex,
     phase: room.phase,
+    guide: room.phase === "guide" ? { required, votes, page: room.guidePage } : null,
     setup: getSetupState(),
     currentGameId: room.currentGame ? room.currentGame.id : null,
     currentGameMatchId: room.currentGame ? room.currentGame.matchId : null,
@@ -175,50 +164,40 @@ function broadcastLobby() {
     matchEnding: room.matchEnding
   });
 
-  broadcastHostUpdate();
 }
 
-//Untuk broadcast state game
+let inputBroadcast = null;
+
+function queueInputBroadcast() {
+  inputBroadcast ||= setTimeout(broadcastGameState, 16);
+}
+
 function broadcastGameState() {
-  if (!room.currentGame) return;
+  if (inputBroadcast) clearTimeout(inputBroadcast);
+  inputBroadcast = null;
+  if (!room.currentGame || !screenId) return;
 
-  io.emit("game:update", {
-    gameId: room.currentGame.id,
-    matchId: room.currentGame.matchId,
-    botCount: room.currentGame.botCount,
-    mapId: room.currentGame.mapId,
-    mapName: room.currentGame.mapName,
-    players: room.players.map(publicPlayer)
-  });
+  io.to(screenId).emit("game:update", currentGameState());
 }
 
-//Untuk broadcast start game
-function broadcastGameStart() {
-  if (!room.currentGame) return;
-
-  io.emit("game:start", {
-    gameId: room.currentGame.id,
-    matchId: room.currentGame.matchId,
-    botCount: room.currentGame.botCount,
-    mapId: room.currentGame.mapId,
-    mapName: room.currentGame.mapName,
-    players: room.players.map(publicPlayer)
-  });
+function currentGameState() {
+  const { id: gameId, matchId, botCount, mapId, mapName } = room.currentGame;
+  return { gameId, matchId, botCount, mapId, mapName, players: room.players.map(publicPlayer) };
 }
 
-//Untuk reset input
 function resetControllerInputs() {
   room.players.forEach((player) => {
     player.input = {
       x: 0,
       y: 0,
-      shootQueue: 0
+      shootQueue: 0,
+      altQueue: 0
     };
   });
 }
 
-//Untuk kembali ke lobby
 function goLobby() {
+  room.guideVotes.clear();
   room.phase = "lobby";
   room.setup = {
     gameId: null,
@@ -229,27 +208,22 @@ function goLobby() {
   broadcastLobby();
 }
 
-//Untuk mulai game yang dipilih
 function startSelectedGame() {
-  const selectedGame = games[room.selectedGameIndex];
+  const selectedGame = games.find((game) => game.id === room.setup.gameId);
   if (!selectedGame) return;
 
-  if (selectedGame.id !== "tank") {
-    io.emit("popup:message", "Game belum tersedia");
+  if (!selectedGame.playable || !screenId) {
+    io.emit("popup:message", "Buka layar utama sebelum mulai.");
     return;
   }
 
-  const choices = getTankMapChoices();
-  const safeMapIndex = Math.max(
-    0,
-    Math.min(room.setup.mapIndex || 0, choices.length - 1)
-  );
-  const chosenMap = resolveTankMapChoice(choices[safeMapIndex].id);
+  const setup = getSetupState();
+  const chosenMap = selectedGame.resolveMap(setup.mapChoices[setup.mapIndex]?.id);
 
   room.currentGame = {
     id: selectedGame.id,
     name: selectedGame.name,
-    botCount: Math.max(0, Math.min(4, room.setup.botCount)),
+    botCount: setup.botCount,
     mapId: chosenMap.id,
     mapName: chosenMap.name,
     matchId: generateId()
@@ -257,7 +231,6 @@ function startSelectedGame() {
 
   room.phase = "inGame";
   room.matchEnding = false;
-  room.matchWinner = null;
 
   if (room.finishTimer) {
     clearTimeout(room.finishTimer);
@@ -266,66 +239,30 @@ function startSelectedGame() {
 
   resetControllerInputs();
   broadcastLobby();
-  broadcastGameStart();
+  io.emit("game:start", currentGameState());
   broadcastGameState();
 }
 
-//Untuk balik ke lobby paksa
-function forceBackToLobby(reason = "back_to_lobby") {
-  if (room.finishTimer) {
-    clearTimeout(room.finishTimer);
-    room.finishTimer = null;
-  }
-
-  const oldMatchId = room.currentGame ? room.currentGame.matchId : null;
-
+function backToLobby(reason, winner = null) {
+  clearTimeout(room.finishTimer);
+  const matchId = room.currentGame?.matchId;
+  room.finishTimer = null;
   room.currentGame = null;
-  room.phase = "lobby";
-  room.setup = {
-    gameId: null,
-    botCount: 0,
-    mapIndex: 0
-  };
   room.matchEnding = false;
-  room.matchWinner = null;
-  room.lastMoveTime = 0;
-
-  room.players.forEach((player) => {
-    player.isReady = false;
-    player.input = {
-      x: 0,
-      y: 0,
-      shootQueue: 0
-    };
-  });
-
-  io.emit("game:end", {
-    reason: reason,
-    matchId: oldMatchId,
-    winnerId: null,
-    winnerName: null
-  });
-
-  broadcastLobby();
+  room.players.forEach((player) => { player.isReady = false; });
+  resetControllerInputs();
+  io.emit("game:end", { reason, matchId, winnerId: winner?.winnerId, winnerName: winner?.winnerName });
+  goLobby();
 }
 
-//Untuk tembak sekali
-function triggerShootOnce(player) {
-  if (!player) return;
-
-  player.input.shootQueue = (player.input.shootQueue || 0) + 1;
-  broadcastGameState();
-}
-
-//Untuk hapus player
 function removePlayerBySocket(socket) {
-  const index = room.players.findIndex((p) => p.socketId === socket.id);
+  const index = room.players.findIndex((p) => p.socketId === socket.id || p.id === socket.playerId);
   if (index === -1) return null;
 
   const removed = room.players[index];
   room.players.splice(index, 1);
+  clearTimeout(removed.leaveTimer);
 
-  //Untuk host baru
   if (removed.id === room.hostId) {
     if (room.players.length > 0) {
       room.players[0].isHost = true;
@@ -334,13 +271,11 @@ function removePlayerBySocket(socket) {
       room.hostId = null;
     }
 
-    broadcastHostUpdate();
   }
 
-  //Untuk saat game berjalan
   if (room.currentGame) {
     if (room.players.length === 0) {
-      forceBackToLobby("no_players");
+      backToLobby("no_players");
       return removed;
     }
 
@@ -349,7 +284,6 @@ function removePlayerBySocket(socket) {
     return removed;
   }
 
-  //Untuk saat lobby
   if (room.players.length === 0) {
     room.hostId = null;
     room.selectedGameIndex = 0;
@@ -362,120 +296,53 @@ function removePlayerBySocket(socket) {
   return removed;
 }
 
-//Untuk end game
-function endGameWithWinner(winnerPayload, reason = "last_man_standing", delayMs = 5000) {
-  if (!room.currentGame) return;
-
-  if (room.finishTimer) {
-    clearTimeout(room.finishTimer);
-    room.finishTimer = null;
-  }
-
-  room.phase = "inGame";
+function endGameWithWinner(result) {
   room.matchEnding = true;
-  room.matchWinner = winnerPayload || null;
-
-  io.emit("game:finish", {
-    reason: reason,
-    matchId: room.currentGame.matchId,
-    winnerId: winnerPayload?.winnerId || null,
-    winnerName: winnerPayload?.winnerName || null
-  });
-
-  room.finishTimer = setTimeout(() => {
-    const oldMatchId = room.currentGame ? room.currentGame.matchId : null;
-
-    room.currentGame = null;
-    room.phase = "lobby";
-    room.setup = {
-      gameId: null,
-      botCount: 0,
-      mapIndex: 0
-    };
-    room.matchEnding = false;
-    room.matchWinner = null;
-    room.finishTimer = null;
-    room.lastMoveTime = 0;
-
-    room.players.forEach((player) => {
-      player.isReady = false;
-      player.input = {
-        x: 0,
-        y: 0,
-        shootQueue: 0
-      };
-    });
-
-    if (room.players.length === 0) {
-      room.hostId = null;
-      room.selectedGameIndex = 0;
-    }
-
-    io.emit("game:end", {
-      reason: reason,
-      matchId: oldMatchId,
-      winnerId: winnerPayload?.winnerId || null,
-      winnerName: winnerPayload?.winnerName || null
-    });
-
-    broadcastLobby();
-  }, delayMs);
+  io.emit("game:finish", result);
+  room.finishTimer = setTimeout(() => backToLobby(result.reason, result), 5000);
 }
 
-//Socket connection
 io.on("connection", (socket) => {
-  const ip = getLocalIP();
+  const addresses = getLocalIPs();
 
   socket.emit("server:info", {
-    ip: ip,
+    addresses,
+    ip: addresses[0] || "localhost",
     port: server.address()?.port || 0
   });
 
-  //Untuk register device
   socket.on("device:register", (data) => {
-    if (data.type === "screen") {
+    if (data?.type === "screen") {
+      if (socket.data.role === "controller") return;
+      socket.data.role = "screen";
+      screens.add(socket.id);
+      screenId ||= socket.id;
       broadcastLobby();
-
-      if (room.currentGame) {
-        socket.emit("game:start", {
-          gameId: room.currentGame.id,
-          matchId: room.currentGame.matchId,
-          botCount: room.currentGame.botCount,
-          mapId: room.currentGame.mapId,
-          mapName: room.currentGame.mapName,
-          players: room.players.map(publicPlayer)
-        });
-
-        socket.emit("game:update", {
-          gameId: room.currentGame.id,
-          matchId: room.currentGame.matchId,
-          botCount: room.currentGame.botCount,
-          mapId: room.currentGame.mapId,
-          mapName: room.currentGame.mapName,
-          players: room.players.map(publicPlayer)
-        });
-
-        if (room.matchEnding) {
-          socket.emit("game:finish", {
-            reason: room.matchWinner?.reason || "winner",
-            matchId: room.currentGame.matchId,
-            winnerId: room.matchWinner?.winnerId || null,
-            winnerName: room.matchWinner?.winnerName || null
-          });
-        }
-      }
 
       return;
     }
 
-    if (data.type === "controller") {
+    if (data?.type === "controller") {
+      if (socket.data.role) return;
+      const returning = typeof data.resumeToken === "string" && room.players.find((player) =>
+        player.resumeToken === data.resumeToken && !player.socketId
+      );
+      if (returning) {
+        clearTimeout(returning.leaveTimer);
+        returning.leaveTimer = null;
+        returning.socketId = socket.id;
+        socket.data.role = "controller";
+        socket.emit("player:assigned", { ...publicPlayer(returning), resumeToken: returning.resumeToken });
+        broadcastLobby();
+        return;
+      }
       if (room.currentGame) {
-        socket.emit("popup:message", "Game sedang berjalan");
+        socket.emit("controller:joinRejected", "Game sedang berjalan. Coba lagi setelah match.");
         return;
       }
 
       if (room.players.length >= 4) {
-        socket.emit("popup:message", "Room penuh");
+        socket.emit("controller:joinRejected", "Room penuh.");
         return;
       }
 
@@ -485,30 +352,32 @@ io.on("connection", (socket) => {
       const player = {
         id: playerId,
         socketId: socket.id,
-        name: "Player",
+        name: cleanName(data.name),
+        resumeToken: generateId(),
         isHost: isHost,
         isReady: false,
         input: {
           x: 0,
           y: 0,
-          shootQueue: 0
+          shootQueue: 0,
+          altQueue: 0
         }
       };
 
+      socket.data.role = "controller";
       room.players.push(player);
 
       if (isHost) {
         room.hostId = playerId;
       }
 
-      socket.emit("player:assigned", publicPlayer(player));
+      socket.emit("player:assigned", { ...publicPlayer(player), resumeToken: player.resumeToken });
       broadcastLobby();
     }
   });
 
-  //Untuk toggle ready
   socket.on("player:toggleReady", () => {
-    if (room.currentGame || room.phase !== "lobby") return;
+    if (room.currentGame) return;
 
     const player = room.players.find((p) => p.socketId === socket.id);
     if (!player) return;
@@ -517,30 +386,39 @@ io.on("connection", (socket) => {
     broadcastLobby();
   });
 
-  //Untuk set nama
   socket.on("player:setName", (data) => {
     if (room.currentGame) return;
 
     const player = room.players.find((p) => p.socketId === socket.id);
     if (!player) return;
 
-    player.name = String(data.name || "Player").substring(0, 12);
+    player.name = cleanName(data?.name);
     broadcastLobby();
   });
 
-  //Untuk joystick movement
   socket.on("controller:move", (data) => {
     const player = room.players.find((p) => p.socketId === socket.id);
     if (!player) return;
 
-    const x = Number(data?.x) || 0;
-    const y = Number(data?.y) || 0;
+    const axis = (value) => Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0;
+    const x = axis(data?.x);
+    const y = axis(data?.y);
     const now = Date.now();
 
-    //Untuk lobby dan setup
     if (!room.currentGame) {
       if (player.id !== room.hostId) return;
       if (now - room.lastMoveTime < 150) return;
+
+      if (room.phase === "guide" && Math.abs(x) > 0.45) {
+        const count = games.find((game) => game.id === room.setup.gameId)?.guidePages?.length || 1;
+        const next = Math.max(0, Math.min(count - 1, room.guidePage + Math.sign(x)));
+        if (next !== room.guidePage) {
+          room.guidePage = next;
+          room.lastMoveTime = now;
+          broadcastLobby();
+        }
+        return;
+      }
 
       if (room.phase === "lobby") {
         if (x > 0.45) {
@@ -585,7 +463,7 @@ io.on("connection", (socket) => {
       }
 
       if (room.phase === "mapSelect") {
-        const choices = getTankMapChoices();
+        const choices = getMapChoices();
         const maxIndex = choices.length - 1;
 
         if (y < -0.45) {
@@ -606,30 +484,35 @@ io.on("connection", (socket) => {
       return;
     }
 
-    //Untuk in game
     if (room.matchEnding) return;
 
+    if (player.input.x === x && player.input.y === y) return;
     player.input.x = x;
     player.input.y = y;
-    broadcastGameState();
+    queueInputBroadcast();
   });
 
-  //Untuk tombol A
   socket.on("controller:buttonA", () => {
     const player = room.players.find((p) => p.socketId === socket.id);
     if (!player) return;
 
-    //Untuk shoot saat game
     if (room.currentGame) {
       if (room.matchEnding) return;
-      triggerShootOnce(player);
+      player.input.shootQueue++;
+      broadcastGameState();
       return;
     }
 
-    //Untuk hanya host yang bisa kontrol flow
+    if (room.phase === "guide") {
+      if (!room.guideVotes.has(player.id)) {
+        room.guideVotes.add(player.id);
+        broadcastLobby();
+      }
+      return;
+    }
+
     if (player.id !== room.hostId) return;
 
-    //Untuk lobby pilih game
     if (room.phase === "lobby") {
       const selectedGame = games[room.selectedGameIndex];
       if (!selectedGame) return;
@@ -642,21 +525,20 @@ io.on("connection", (socket) => {
       room.setup.gameId = selectedGame.id;
       room.setup.botCount = getDefaultBotCount();
       room.setup.mapIndex = 0;
-      room.phase = "botCount";
+      room.guideVotes.clear();
+      room.guidePage = 0;
+      room.phase = "guide";
       broadcastLobby();
       return;
     }
 
-    //Untuk phase botCount ke mapSelect
     if (room.phase === "botCount") {
       room.phase = "mapSelect";
       broadcastLobby();
       return;
     }
 
-    //Untuk phase mapSelect ke start
     if (room.phase === "mapSelect") {
-      //Untuk cek semua player ready
       if (room.players.length === 0 || !allPlayersReady()) {
         io.emit("popup:message", "Semua player harus READY!");
         return;
@@ -667,18 +549,17 @@ io.on("connection", (socket) => {
     }
   });
 
-  //Untuk tombol A dilepas
-  socket.on("controller:buttonA:release", () => {
-    const player = room.players.find((p) => p.socketId === socket.id);
-    if (!player) return;
-  });
-
-  //Untuk tombol B
   socket.on("controller:buttonB", () => {
     const player = room.players.find((p) => p.socketId === socket.id);
     if (!player) return;
+    if (room.currentGame) {
+      if (!room.matchEnding && games.find((game) => game.id === room.currentGame.id)?.controls[1]) {
+        player.input.altQueue++;
+        broadcastGameState();
+      }
+      return;
+    }
     if (player.id !== room.hostId) return;
-    if (room.currentGame) return;
 
     if (room.phase === "mapSelect") {
       room.phase = "botCount";
@@ -687,17 +568,16 @@ io.on("connection", (socket) => {
     }
 
     if (room.phase === "botCount") {
-      room.phase = "lobby";
-      room.setup = {
-        gameId: null,
-        botCount: 0,
-        mapIndex: 0
-      };
+      room.guideVotes.clear();
+      room.guidePage = 0;
+      room.phase = "guide";
       broadcastLobby();
+      return;
     }
+
+    if (room.phase === "guide") goLobby();
   });
 
-  //Untuk kembali ke lobby
   socket.on("controller:requestBackToLobby", () => {
     const player = room.players.find((p) => p.socketId === socket.id);
     if (!player) return;
@@ -712,10 +592,9 @@ io.on("connection", (socket) => {
       return;
     }
 
-    forceBackToLobby("back_to_lobby");
+    backToLobby("back_to_lobby");
   });
 
-  //Untuk kick player
   socket.on("controller:kickPlayer", (data) => {
     const player = room.players.find((p) => p.socketId === socket.id);
     if (!player) return;
@@ -729,54 +608,18 @@ io.on("connection", (socket) => {
     const target = room.players[targetIndex];
     if (target.id === room.hostId) return;
 
-    const targetSocketId = target.socketId;
-
+    const targetSocket = target.socketId && io.sockets.sockets.get(target.socketId);
     room.players.splice(targetIndex, 1);
-
-    io.to(targetSocketId).emit("controller:kicked", {
-      reason: "kicked",
-      by: player.id
-    });
-
-    const targetSocket = io.sockets.sockets.get(targetSocketId);
+    clearTimeout(target.leaveTimer);
     if (targetSocket) {
-      setTimeout(() => {
-        try {
-          targetSocket.disconnect(true);
-        } catch (err) {}
-      }, 80);
-    }
-
-    if (room.currentGame) {
-      if (room.players.length === 0) {
-        forceBackToLobby("no_players");
-      } else {
-        broadcastLobby();
-        broadcastGameState();
-      }
-      return;
-    }
-
-    if (room.players.length > 0 && room.players[0] && room.hostId === target.id) {
-      room.players[0].isHost = true;
-      room.hostId = room.players[0].id;
-    }
-
-    if (room.players.length === 0) {
-      room.hostId = null;
-      room.phase = "lobby";
-      room.setup = {
-        gameId: null,
-        botCount: 0,
-        mapIndex: 0
-      };
-      room.selectedGameIndex = 0;
+      targetSocket.data.role = null;
+      targetSocket.emit("controller:kicked", { by: player.id });
     }
 
     broadcastLobby();
+    broadcastGameState();
   });
 
-  //Untuk keluar room
   socket.on("controller:disconnectSelf", () => {
     const player = room.players.find((p) => p.socketId === socket.id);
     if (!player) return;
@@ -785,47 +628,85 @@ io.on("connection", (socket) => {
       reason: "left_room"
     });
 
-    setTimeout(() => {
-      try {
-        socket.disconnect(true);
-      } catch (err) {}
-    }, 80);
+    removePlayerBySocket(socket);
+    socket.data.role = null;
   });
 
-  //Untuk finish game
+  socket.on("controller:train-task", (data) => {
+    if (room.currentGame?.id !== "train" || room.matchEnding || data?.matchId !== room.currentGame.matchId ||
+        !Number.isSafeInteger(data.id) || !screenId) return;
+    const player = room.players.find((entry) => entry.socketId === socket.id);
+    if (!player) return;
+    const choice = Number.isInteger(data.choice) && data.choice >= 0 && data.choice < 4 ? data.choice : null;
+    const points = Array.isArray(data.points) && data.points.length <= 180 && data.points.every((point) =>
+      Array.isArray(point) && point.length === 2 && point.every((n) => Number.isFinite(n) && n >= 0 && n <= 1)
+    ) ? data.points : null;
+    if (choice === null && points === null) return;
+    io.to(screenId).emit("train:task-input", { matchId: data.matchId, playerId: player.id, id: data.id, choice, points });
+  });
+
+  socket.on("game:controls", (data) => {
+    if (socket.id !== screenId || room.currentGame?.id !== "train" ||
+        room.matchEnding || data?.matchId !== room.currentGame.matchId) return;
+    const player = room.players.find((entry) => entry.id === data.playerId);
+    if (!player?.socketId) return;
+    const label = (value, max) => typeof value === "string" ? value.slice(0, max) : null;
+    io.to(player.socketId).emit("game:controls", {
+      matchId: data.matchId, a: label(data.a, 24), b: label(data.b, 24), hint: label(data.hint, 90),
+      task: Number.isSafeInteger(data.task?.id) && ["engine", "signal", "knot"].includes(data.task.kind) ? {
+        id: data.task.id, kind: data.task.kind, title: label(data.task.title, 36),
+        instruction: label(data.task.instruction, 75), progress: data.task.progress, total: data.task.total
+      } : null
+    });
+  });
+
   socket.on("game:finish", (data) => {
     if (!room.currentGame) return;
     if (room.matchEnding) return;
 
-    const reason = data?.reason || "last_man_standing";
+    if (socket.id !== screenId || data?.matchId !== room.currentGame.matchId) return;
 
-    endGameWithWinner(
-      {
-        winnerId: data?.winnerId || null,
-        winnerName: data?.winnerName || null,
-        reason: reason
-      },
-      reason,
-      5000
-    );
+    endGameWithWinner({
+      matchId: room.currentGame.matchId,
+      reason: data.reason === "no_winner" ? "no_winner" : "last_man_standing",
+      winnerId: typeof data.winnerId === "string" ? data.winnerId.slice(0, 72) : null,
+      winnerName: typeof data.winnerName === "string" ? data.winnerName.slice(0, 12) : null
+    });
   });
 
-  //Untuk disconnect
-  socket.on("disconnect", () => {
-    removePlayerBySocket(socket);
+  socket.on("disconnect", (reason) => {
+    if (screens.delete(socket.id)) {
+      if (screenId === socket.id) {
+        screenId = screens.values().next().value || null;
+        if (room.currentGame) backToLobby("screen_disconnected");
+        else broadcastLobby();
+      }
+      return;
+    }
+    const player = room.players.find((entry) => entry.socketId === socket.id);
+    if (player && room.currentGame && reason !== "server namespace disconnect") {
+      // Jeda untuk sambung ulang
+      player.socketId = null;
+      player.input.x = player.input.y = 0;
+      player.leaveTimer = setTimeout(() => removePlayerBySocket({ playerId: player.id }), 12000);
+      broadcastGameState();
+    } else {
+      removePlayerBySocket(socket);
+    }
   });
 });
 
-//Untuk start server
 server.listen(PORT, "0.0.0.0", () => {
-  const ip = getLocalIP();
+  const addresses = getLocalIPs();
   const actualPort = server.address()?.port || 0;
 
   console.log("");
   console.log("=== PARTY CONSOLE SERVER ===");
   console.log("");
-  console.log(`Screen: http://localhost:${actualPort}/screen`);
+  console.log(`Party Console: http://localhost:${actualPort}/`);
   console.log("");
-  console.log(`Controller: http://${ip}:${actualPort}/controller`);
+  for (const ip of addresses.length ? addresses : ["localhost"]) {
+    console.log(`Jaringan lokal: http://${ip}:${actualPort}/`);
+  }
   console.log("");
 });

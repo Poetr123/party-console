@@ -1,130 +1,54 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="id" data-type="software">
 <head>
-<meta charset="UTF-8">
-<title>Controller</title>
-
-<link rel="stylesheet" href="/shared/styles.css">
-
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="screen-orientation" content="landscape">
-<meta name="orientation" content="landscape">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="gaming">
+  <meta name="description" content="Gunakan HP sebagai controller Party Console lewat jaringan lokal.">
+  <title>Controller · Party Console</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/shared/party-console-favicon.png">
+  <link rel="stylesheet" href="/shared/styles.css">
 </head>
+<body class="controller-page">
+  <main id="controller">
+    <form id="nameScreen" class="join-panel" data-enter>
+      <span class="brand"><img class="brand-mark" src="/shared/party-console-logo.png" width="48" height="48" alt=""><span>Party Console</span></span>
+      <h1>Controller</h1>
+      <label for="nameInput">Nama pemain</label>
+      <input id="nameInput" name="name" maxlength="12" required autocomplete="nickname">
+      <button id="nameBtn" disabled>Gabung lobby</button>
+      <p id="joinStatus" role="status">Menyambung ke room…</p>
+    </form>
 
-<body>
+    <section id="controllerScreen" hidden aria-label="Controller permainan">
+      <p id="controllerHint" role="status"></p>
+      <div id="controllerBody">
+        <div id="joystickBase" aria-label="Joystick sentuh">
+          <span aria-hidden="true">✛</span>
+          <div id="joystickStick"></div>
+        </div>
+        <section id="trainTask" aria-label="Tugas kru" hidden></section>
+        <div id="actionButtons">
+          <button id="btn-b" type="button"><strong>B</strong><span></span></button>
+          <button id="btn-a" type="button"><strong>A</strong><span></span></button>
+        </div>
+      </div>
+      <div class="controller-footer">
+        <button id="menuBtn" class="secondary" type="button" aria-expanded="false" aria-controls="menuPanel">Menu</button>
+        <button id="readyBtn" type="button">Tandai siap</button>
+      </div>
+    </section>
 
-<div id="controller">
+    <dialog id="menuPanel">
+      <div class="menu-heading"><h2>Pemain</h2><button id="closeMenuBtn" type="button" class="secondary">Tutup</button></div>
+      <div id="menuPlayers"></div>
+      <button id="backToLobbyBtn" class="secondary" type="button">Kembali ke lobby</button>
+      <button id="disconnectBtn" class="secondary menuDanger" type="button">Keluar room</button>
+    </dialog>
+  </main>
 
-<!-- Name Screen -->
-<div id="nameScreen" class="panel-screen">
-
-<h2>ENTER NAME</h2>
-
-<input
- id="nameInput"
- type="text"
- maxlength="12"
- autocomplete="off"
- spellcheck="false"
-/>
-
-<button id="nameBtn">
-OK
-</button>
-
-</div>
-
-<!-- Controller Screen -->
-<div id="controllerScreen" style="display:none">
-
-<!-- Top bar -->
-<div id="topBar">
-
-<button id="menuBtn" type="button" aria-label="Open menu">
-☰
-</button>
-
-<div id="roleText"></div>
-
-</div>
-
-<!-- Main content -->
-<div id="controllerContent">
-
-<!-- Controller Body -->
-<div id="controllerBody">
-
-<!-- Joystick -->
-<div id="joystickContainer">
-  <div id="joystickBase">
-    <div id="joystickStick"></div>
-  </div>
-</div>
-
-<!-- Action buttons -->
-<div id="actionButtons">
-  <button id="btn-a" type="button">A</button>
-  <button id="btn-b" type="button">B</button>
-</div>
-
-</div>
-
-<!-- Ready -->
-<div id="readyContainer">
-  <button id="readyBtn" type="button">
-    READY
-  </button>
-</div>
-
-</div>
-
-</div>
-
-<!-- Menu backdrop -->
-<div id="menuBackdrop" style="display:none"></div>
-
-<!-- Menu panel -->
-<div id="menuPanel" style="display:none">
-
-<div class="menuTitle">
-MENU
-</div>
-
-<div id="menuInfo" class="menuInfo">
-Tombol ini untuk antisipasi page/event yang nyangkut.
-</div>
-
-<div id="menuPlayers"></div>
-
-<button id="backToLobbyBtn" class="menuAction" type="button">
-Back to lobby
-</button>
-
-<button id="disconnectBtn" class="menuAction menuDanger" type="button">
-Keluar game (Disconnect)
-</button>
-
-</div>
-
-</div>
-
-<!-- Disconnected screen -->
-<div id="disconnectScreen" style="display:none">
-
-<h2>KAMU SUDAH KELUAR DARI ROOM</h2>
-
-<div id="disconnectMessage">
-Refresh halaman untuk join lagi.
-</div>
-
-<button id="reloadBtn" type="button">
-Reload
-</button>
-
-</div>
-
-<script src="/socket.io/socket.io.js"></script>
-<script src="controller.js"></script>
-
+  <script src="/socket.io/socket.io.js" defer></script>
+  <script src="/controller/controller.js" defer></script>
 </body>
 </html>

@@ -1,3 +1,7 @@
 node_modules/
 party-console.zip
 party-console1.zip
+*.zip
+.taste-skill/
+.agents/
+skills-lock.json

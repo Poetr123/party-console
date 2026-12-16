@@ -1,4 +1,4 @@
-//Untuk data map tank
+// Peta Tank Battle
 
 (function (root, factory) {
   const api = factory();
@@ -40,7 +40,7 @@
     {
       id: "fortress",
       name: "Fortress",
-      description: "Benteng pusat dengan pintu masuk sempit.",
+      description: "Bastion tersebar dengan empat pintu lebar menuju tengah.",
       accent: "#4da3ff",
       worldWidth: 1800,
       worldHeight: 1000,
@@ -53,12 +53,12 @@
         { x: 1620, y: 500 }
       ],
       obstacles: [
-        { x: 650, y: 220, w: 500, h: 70 },
-        { x: 650, y: 710, w: 500, h: 70 },
-        { x: 650, y: 220, w: 70, h: 560 },
-        { x: 1080, y: 220, w: 70, h: 560 },
-        { x: 770, y: 360, w: 260, h: 70 },
-        { x: 770, y: 530, w: 260, h: 70 }
+        { x: 340, y: 245, w: 160, h: 65 }, { x: 340, y: 690, w: 160, h: 65 },
+        { x: 1300, y: 245, w: 160, h: 65 }, { x: 1300, y: 690, w: 160, h: 65 },
+        { x: 625, y: 300, w: 65, h: 124 }, { x: 625, y: 576, w: 65, h: 124 },
+        { x: 1110, y: 300, w: 65, h: 124 }, { x: 1110, y: 576, w: 65, h: 124 },
+        { x: 810, y: 245, w: 180, h: 60 }, { x: 810, y: 695, w: 180, h: 60 },
+        { x: 840, y: 465, w: 120, h: 70 }
       ]
     },
     {
@@ -114,7 +114,7 @@
       id: "chaos_field",
       name: "Chaos Field",
       description: "Obstacle acak di mana-mana. Susah ditebak, susah kabur.",
-      accent: "#bb86fc",
+      accent: "#f4a86a",
       worldWidth: 1800,
       worldHeight: 1000,
       spawns: [
@@ -132,6 +132,25 @@
         { x: 250, y: 620, w: 180, h: 80 }, { x: 520, y: 720, w: 120, h: 150 },
         { x: 770, y: 640, w: 170, h: 120 }, { x: 1040, y: 700, w: 140, h: 150 },
         { x: 1310, y: 610, w: 220, h: 80 }, { x: 1480, y: 760, w: 100, h: 120 }
+      ]
+    },
+    {
+      id: "moss_yard",
+      name: "Halaman Lumut",
+      description: "Empat teras kecil mengapit lintasan terbuka di tengah.",
+      accent: "#c9f578",
+      worldWidth: 1800,
+      worldHeight: 1000,
+      spawns: [
+        { x: 200, y: 195 }, { x: 1600, y: 195 },
+        { x: 200, y: 835 }, { x: 1600, y: 835 },
+        { x: 900, y: 200 }, { x: 900, y: 850 }
+      ],
+      obstacles: [
+        { x: 375, y: 245, w: 280, h: 75 }, { x: 1145, y: 245, w: 280, h: 75 },
+        { x: 375, y: 725, w: 280, h: 75 }, { x: 1145, y: 725, w: 280, h: 75 },
+        { x: 665, y: 405, w: 85, h: 230 }, { x: 1050, y: 405, w: 85, h: 230 },
+        { x: 865, y: 490, w: 70, h: 80 }
       ]
     }
   ];

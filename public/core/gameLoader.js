@@ -1,104 +1,70 @@
-//Untuk global game loader
+window.gameMounts = Object.create(null);
+
+const gameScripts = new Map();
+
+function loadGameScript(path) {
+  if (!gameScripts.has(path)) {
+    const loading = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = path;
+      script.onload = resolve;
+      script.onerror = () => {
+        script.remove();
+        reject(new Error(`Gagal memuat ${path}`));
+      };
+      document.head.appendChild(script);
+    });
+    gameScripts.set(path, loading.catch((error) => {
+      gameScripts.delete(path);
+      throw error;
+    }));
+  }
+  return gameScripts.get(path);
+}
 
 window.GameLoader = {
-  currentGameId: null,
-  currentScript: null,
-  currentStyle: null,
+  revision: 0,
+  styles: [],
 
-  //Untuk unload game
   unloadGame() {
-    if (typeof window.currentGameCleanup === "function") {
-      try {
-        window.currentGameCleanup();
-      } catch (err) {
-        console.warn("Cleanup game lama gagal:", err);
-      }
+    this.revision++;
+    try {
+      window.currentGameCleanup?.();
+    } finally {
+      window.currentGameCleanup = null;
+      this.styles.forEach((style) => style.remove());
+      this.styles = [];
+      document.getElementById("gameContainer").replaceChildren();
     }
-
-    window.currentGameCleanup = null;
-
-    if (this.currentScript) {
-      this.currentScript.remove();
-      this.currentScript = null;
-    }
-
-    if (this.currentStyle) {
-      this.currentStyle.remove();
-      this.currentStyle = null;
-    }
-
-    const gameContainer =
-      document.getElementById("gameContainer");
-
-    if (gameContainer) {
-      gameContainer.innerHTML = "";
-      gameContainer.style.display = "block";
-    }
-
-    this.currentGameId = null;
   },
 
-  //Untuk load script sekali
-  loadScriptOnce(src) {
-    return new Promise((resolve, reject) => {
-      const existing = [...document.scripts].find((s) => s.src && s.src.includes(src));
-      if (existing) {
-        resolve(existing);
-        return;
-      }
-
-      const script = document.createElement("script");
-      script.src = `${src}?v=${Date.now()}`;
-      script.onload = () => resolve(script);
-      script.onerror = reject;
-      document.body.appendChild(script);
-    });
-  },
-
-  //Untuk load game
-  async loadGame(gameId) {
-    if (!gameId) return;
-
-    if (this.currentGameId === gameId && this.currentScript) {
-      return;
-    }
-
-    console.log("Loading game:", gameId);
-
+  async loadGame(game) {
     this.unloadGame();
-
-    const gameContainer =
-      document.getElementById("gameContainer");
-
-    if (!gameContainer) {
-      console.error("gameContainer tidak ada");
-      return;
-    }
+    const revision = this.revision;
+    const container = document.getElementById("gameContainer");
+    container.textContent = "Menyiapkan arena…";
 
     try {
-      if (gameId === "tank" && !window.TankMaps) {
-        await this.loadScriptOnce("/shared/tankMaps.js");
+      for (const href of game.client.styles) {
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = href;
+        document.head.appendChild(link);
+        this.styles.push(link);
       }
 
-      const link = document.createElement("link");
-      link.rel = "stylesheet";
-      link.href = `/games/${gameId}/${gameId}.css?v=${Date.now()}`;
-      document.head.appendChild(link);
-      this.currentStyle = link;
+      for (const path of game.client.scripts) {
+        await loadGameScript(path);
+        if (revision !== this.revision) return;
+      }
 
-      const script = document.createElement("script");
-      script.src = `/games/${gameId}/${gameId}.js?v=${Date.now()}`;
-      script.onload = () => {
-        console.log("Game loaded:", gameId);
-      };
-      script.onerror = () => {
-        console.error("Gagal load game:", gameId);
-      };
-      document.body.appendChild(script);
-      this.currentScript = script;
-      this.currentGameId = gameId;
-    } catch (err) {
-      console.error("Gagal load aset game:", err);
+      container.replaceChildren();
+      window.gameMounts[game.id]();
+    } catch (error) {
+      if (revision !== this.revision) return;
+      console.error(error);
+      this.unloadGame();
+      container.textContent = "Arena gagal dimuat. Host bisa kembali ke lobby melalui menu controller.";
     }
   }
 };

@@ -1,681 +1,334 @@
-//Untuk controller logic
-
 const socket = io();
+const byId = (id) => document.getElementById(id);
+const form = byId("nameScreen");
+const nameInput = byId("nameInput");
+const panel = byId("controllerScreen");
+const menu = byId("menuPanel");
+const base = byId("joystickBase");
+const stick = byId("joystickStick");
+let playerId = null;
+let resumeToken = null;
+let playerName = "";
+let lobby = null;
+let pointer = null;
+let previousDirection = "";
+let moveTimer = null;
+let pendingMove;
+let contextControls = null;
 
-let playerData = null;
-let lobbyState = null;
-let controllerMode = "lobby";
-let menuOpen = false;
-let disconnected = false;
-let lastDirection = null;
+const taskPanel = byId("trainTask");
+let taskId = null;
+let selectedColor = null;
+let drawing = [];
+let taskCanvas = null;
+let taskProgress;
 
-let aPressLocked = false;
-let aReleaseTimer = null;
-
-const nameScreen =
- document.getElementById("nameScreen");
-
-const controllerScreen =
- document.getElementById("controllerScreen");
-
-const disconnectScreen =
- document.getElementById("disconnectScreen");
-
-const disconnectMessage =
- document.getElementById("disconnectMessage");
-
-const reloadBtn =
- document.getElementById("reloadBtn");
-
-const roleText =
- document.getElementById("roleText");
-
-const menuBtn =
- document.getElementById("menuBtn");
-
-const menuBackdrop =
- document.getElementById("menuBackdrop");
-
-const menuPanel =
- document.getElementById("menuPanel");
-
-const menuInfo =
- document.getElementById("menuInfo");
-
-const menuPlayers =
- document.getElementById("menuPlayers");
-
-const backToLobbyBtn =
- document.getElementById("backToLobbyBtn");
-
-const disconnectBtn =
- document.getElementById("disconnectBtn");
-
-const nameInput =
- document.getElementById("nameInput");
-
-const nameBtn =
- document.getElementById("nameBtn");
-
-const readyBtn =
- document.getElementById("readyBtn");
-
-const btnA =
- document.getElementById("btn-a");
-
-const btnB =
- document.getElementById("btn-b");
-
-//Untuk joystick
-const base =
- document.getElementById("joystickBase");
-
-const stick =
- document.getElementById("joystickStick");
-
-let dragging = false;
-let centerX = 0;
-let centerY = 0;
-const maxDistance = 50;
-
-//Untuk fix viewport height mobile
-function setViewportHeight() {
-  let vh = window.innerHeight * 0.01;
-  document.documentElement.style.setProperty("--vh", `${vh}px`);
-}
-
-setViewportHeight();
-window.addEventListener("resize", setViewportHeight);
-
-//Untuk fullscreen
-function enterFullscreen() {
-  const elem = document.documentElement;
-
-  if (elem.requestFullscreen) {
-    elem.requestFullscreen().catch(() => {});
-  } else if (elem.webkitRequestFullscreen) {
-    elem.webkitRequestFullscreen();
-  }
-}
-
-//Untuk mode layar
-function showNameScreen() {
-  if (nameScreen) nameScreen.style.display = "flex";
-  if (controllerScreen) controllerScreen.style.display = "none";
-  if (disconnectScreen) disconnectScreen.style.display = "none";
-}
-
-function showControllerScreen() {
-  if (nameScreen) nameScreen.style.display = "none";
-  if (controllerScreen) controllerScreen.style.display = "flex";
-  if (disconnectScreen) disconnectScreen.style.display = "none";
-}
-
-function showDisconnected(message) {
-  disconnected = true;
-  controllerMode = "disconnected";
-  closeMenu();
-  releaseA();
-
-  if (disconnectMessage) {
-    disconnectMessage.innerText =
-      message || "Refresh halaman untuk join lagi.";
-  }
-
-  if (nameScreen) nameScreen.style.display = "none";
-  if (controllerScreen) controllerScreen.style.display = "none";
-  if (disconnectScreen) disconnectScreen.style.display = "flex";
-}
-
-//Untuk label role
-function updateRoleLabel() {
-  if (!playerData) {
-    roleText.innerText = "";
-    return;
-  }
-
-  if (controllerMode === "botCount") {
-    roleText.innerText = "SELECT BOT COUNT";
-    return;
-  }
-
-  if (controllerMode === "mapSelect") {
-    roleText.innerText = "SELECT MAP";
-    return;
-  }
-
-  roleText.innerText = playerData.isHost
-    ? "HOST CONTROLLER"
-    : "PLAYER CONTROLLER";
-}
-
-//Untuk mode controller
-function setControllerMode(mode) {
-  controllerMode = mode;
-
-  if (mode === "game") {
-    readyBtn.disabled = true;
-    readyBtn.innerText = "READY LOCKED";
-  } else if (mode === "botCount") {
-    readyBtn.disabled = true;
-    readyBtn.innerText = "READY LOCKED";
-  } else if (mode === "mapSelect") {
-    readyBtn.disabled = true;
-    readyBtn.innerText = "READY LOCKED";
-  } else {
-    readyBtn.disabled = false;
-    readyBtn.innerText = "READY";
-  }
-
-  updateRoleLabel();
-  updateMenuButtons();
-}
-
-//Untuk menu
-function setMenuOpen(open) {
-  if (disconnected) return;
-
-  menuOpen = open;
-
-  if (menuBackdrop) {
-    menuBackdrop.style.display = open ? "block" : "none";
-  }
-
-  if (menuPanel) {
-    menuPanel.style.display = open ? "block" : "none";
-  }
-
-  if (menuBtn) {
-    menuBtn.innerText = open ? "✕" : "☰";
-    menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
-  }
-
-  updateMenuButtons();
-}
-
-function openMenu() {
-  setMenuOpen(true);
-}
-
-function closeMenu() {
-  setMenuOpen(false);
-}
-
-//Untuk tombol menu
-function updateMenuButtons() {
-  const isHost = !!playerData?.isHost;
-  const inGame = controllerMode === "game";
-  const inSetup = controllerMode === "botCount" || controllerMode === "mapSelect";
-
-  if (backToLobbyBtn) {
-    backToLobbyBtn.style.display = isHost ? "block" : "none";
-    backToLobbyBtn.disabled = !isHost || !inGame;
-  }
-
-  if (disconnectBtn) {
-    disconnectBtn.style.display = "block";
-  }
-
-  if (menuInfo) {
-    if (!playerData) {
-      menuInfo.innerText = "Kamu belum tersambung.";
-    } else if (controllerMode === "game") {
-      menuInfo.innerText = "Kamu sedang di dalam game.";
-    } else if (inSetup) {
-      menuInfo.innerText = "Kamu sedang memilih bot / map.";
-    } else if (controllerMode === "lobby") {
-      menuInfo.innerText = "Kamu sedang di lobby.";
-    } else if (controllerMode === "disconnected") {
-      menuInfo.innerText = "Kamu sudah keluar dari room.";
+function renderTrainTask(task) {
+  const id = task?.id ?? null;
+  taskPanel.hidden = !task;
+  if (id !== taskId) {
+    taskId = id;
+    selectedColor = null;
+    drawing = [];
+    taskCanvas = null;
+    taskPanel.replaceChildren();
+    if (task) {
+      const title = document.createElement("strong");
+      title.textContent = task.title;
+      const details = document.createElement("small");
+      details.textContent = task.instruction || "Salin simpul di layar utama";
+      taskProgress = document.createElement("output");
+      taskPanel.append(title, details, taskProgress);
+      if (task.kind === "knot") {
+        taskCanvas = document.createElement("canvas");
+        taskCanvas.width = 240;
+        taskCanvas.height = 150;
+        taskCanvas.setAttribute("aria-label", "Bidang gambar simpul");
+        bindTaskDrawing(taskCanvas);
+        taskPanel.append(taskCanvas);
+      } else {
+        const pads = document.createElement("div");
+        pads.className = "train-task-pads";
+        ["Biru", "Kuning", "Hijau", "Merah"].forEach((name, index) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = name;
+          button.setAttribute("aria-pressed", "false");
+          button.addEventListener("click", () => {
+            selectedColor = index;
+            [...pads.children].forEach((pad, position) => pad.setAttribute("aria-pressed", String(position === index)));
+          });
+          pads.append(button);
+        });
+        taskPanel.append(pads);
+      }
     }
   }
+  if (task) taskProgress.textContent = task.total ? `${task.progress}/${task.total} · A konfirmasi` : "A periksa · Gambar ulang dengan sentuhan baru";
 }
 
-//Untuk render player menu
-function renderMenuPlayers(players = [], hostId = null) {
-  if (!menuPlayers) return;
+function bindTaskDrawing(canvas) {
+  const ctx = canvas.getContext("2d");
+  let drawingPointer = null;
+  function drawPoint(event) {
+    const rect = canvas.getBoundingClientRect();
+    const point = [
+      Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+      Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height))
+    ];
+    if (drawing.length >= 180) return;
+    const last = drawing[drawing.length - 1];
+    if (last && Math.hypot(point[0] - last[0], point[1] - last[1]) < .008) return;
+    drawing.push(point);
+    if (!last) return;
+    ctx.strokeStyle = "#235e51";
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(last[0] * canvas.width, last[1] * canvas.height);
+    ctx.lineTo(point[0] * canvas.width, point[1] * canvas.height);
+    ctx.stroke();
+  }
+  canvas.addEventListener("pointerdown", (event) => {
+    if (drawingPointer !== null) return;
+    drawingPointer = event.pointerId;
+    canvas.setPointerCapture(event.pointerId);
+    drawing = [];
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawPoint(event);
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (event.pointerId === drawingPointer) drawPoint(event);
+  });
+  for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    canvas.addEventListener(event, (pointerEvent) => {
+      if (pointerEvent.pointerId === drawingPointer) drawingPointer = null;
+    });
+  }
+}
 
-  menuPlayers.innerHTML = "";
+function sendAction(action) {
+  if (action === "controller:buttonA" && taskId !== null) {
+    socket.emit("controller:train-task", {
+      matchId: lobby.currentGameMatchId, id: taskId, choice: selectedColor, points: taskCanvas ? drawing : null
+    });
+  }
+  socket.emit(action);
+}
 
-  const isHost = playerData?.id === hostId;
+function setAction(id, label) {
+  const button = byId(id);
+  button.disabled = !label || !socket.connected;
+  button.querySelector("span").textContent = label || "";
+}
 
-  players.forEach((player) => {
+function render() {
+  const player = lobby?.players.find((entry) => entry.id === playerId);
+  if (!player) return;
+  const host = player.id === lobby.hostId;
+  const phase = lobby.phase;
+  const inGame = phase === "inGame";
+  const game = lobby.games.find((entry) => entry.id === lobby.currentGameId);
+  const context = inGame && contextControls?.matchId === lobby.currentGameMatchId ? contextControls : null;
+  const hasGuidePages = lobby.games.find((entry) => entry.id === lobby.setup?.gameId)?.guidePages?.length > 1;
+  const voted = lobby.guide?.votes.includes(playerId);
+  byId("controllerHint").textContent = !socket.connected ? "Menyambung kembali…" : ({
+    guide: voted ? "Menunggu pemain lain…" : (host && hasGuidePages ? "Joystick kiri/kanan · Halaman panduan" : "Baca panduan di layar. A untuk lanjut."),
+    lobby: host ? "Joystick kiri/kanan · Pilih game" : "Menunggu pilihan host.",
+    botCount: host ? "Joystick kiri/kanan · Atur bot" : "Host sedang mengatur bot.",
+    mapSelect: host ? "Joystick atas/bawah · Pilih arena" : "Host sedang memilih arena.",
+    inGame: context?.hint || game?.name
+  })[phase];
+  setAction("btn-a", inGame ? (context ? context.a : game?.controls[0]) : phase === "guide" ? (voted ? null : "Lanjut") : host ? "Lanjut" : null);
+  setAction("btn-b", inGame ? (context ? context.b : game?.controls[1]) : host && phase !== "lobby" ? "Kembali" : null);
+
+  renderTrainTask(context?.task);
+
+  const ready = byId("readyBtn");
+  ready.hidden = inGame;
+  ready.disabled = !socket.connected;
+  ready.textContent = player.isReady ? "✓ Siap" : "Tandai siap";
+  ready.setAttribute("aria-pressed", player.isReady);
+  byId("backToLobbyBtn").hidden = !host || !inGame;
+
+  if (menu.open) renderPlayers(host);
+}
+
+function renderPlayers(host) {
+  const list = byId("menuPlayers");
+  list.replaceChildren();
+  for (const player of lobby.players) {
     const row = document.createElement("div");
     row.className = "menuPlayerRow";
-
-    const label = document.createElement("div");
-    label.className = "menuPlayerLabel";
-
-    let nameText = player.name || "Player";
-
-    if (player.id === hostId) {
-      nameText += " (HOST)";
+    const label = document.createElement("span");
+    label.textContent = player.name + (player.id === lobby.hostId ? " · Host" : "");
+    row.append(label);
+    if (host && player.id !== playerId) {
+      const kick = document.createElement("button");
+      kick.type = "button";
+      kick.className = "secondary";
+      kick.textContent = "Keluarkan";
+      kick.addEventListener("click", () => socket.emit("controller:kickPlayer", { playerId: player.id }));
+      row.append(kick);
     }
-
-    label.innerText = nameText;
-
-    row.appendChild(label);
-
-    if (isHost && player.id !== playerData?.id) {
-      const kickBtn = document.createElement("button");
-      kickBtn.className = "kickBtn";
-      kickBtn.type = "button";
-      kickBtn.innerText = "Kick";
-      kickBtn.onclick = () => {
-        socket.emit("controller:kickPlayer", {
-          playerId: player.id
-        });
-      };
-      row.appendChild(kickBtn);
-    }
-
-    menuPlayers.appendChild(row);
-  });
-}
-
-//Untuk reset joystick
-function resetJoystick() {
-  dragging = false;
-  lastDirection = null;
-
-  if (stick) {
-    stick.style.transform = "translate(0px, 0px)";
-  }
-
-  socket.emit("controller:move", {
-    x: 0,
-    y: 0
-  });
-}
-
-//Untuk tombol A
-function pressA(event) {
-  if (disconnected) return;
-  if (menuOpen) return;
-  if (controllerMode === "disconnected") return;
-  if (aPressLocked) return;
-
-  aPressLocked = true;
-
-  if (aReleaseTimer) {
-    clearTimeout(aReleaseTimer);
-    aReleaseTimer = null;
-  }
-
-  socket.emit("controller:buttonA", {
-    pressed: true
-  });
-
-  aReleaseTimer = setTimeout(() => {
-    releaseA();
-  }, 350);
-
-  if (event && event.currentTarget && typeof event.currentTarget.setPointerCapture === "function") {
-    try {
-      if (event.pointerId !== undefined && event.pointerId !== null) {
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }
-    } catch (err) {}
+    list.append(row);
   }
 }
 
-//Untuk tombol A lepas
-function releaseA() {
-  if (!aPressLocked) return;
-
-  aPressLocked = false;
-
-  if (aReleaseTimer) {
-    clearTimeout(aReleaseTimer);
-    aReleaseTimer = null;
-  }
-
-  socket.emit("controller:buttonA:release");
+function register() {
+  if (!playerName || !socket.connected) return;
+  byId("nameBtn").disabled = true;
+  byId("joinStatus").textContent = "Menghubungkan controller…";
+  socket.emit("device:register", { type: "controller", name: playerName, resumeToken });
 }
 
-//Register controller
-socket.emit("device:register", {
-  type: "controller"
-});
-
-//Terima player data
-socket.on("player:assigned", (player) => {
-  playerData = player;
-  window.myPlayerId = player.id;
-
-  if (controllerScreen && controllerScreen.style.display !== "none") {
-    updateRoleLabel();
-  }
-
-  updateMenuButtons();
-});
-
-//Update host realtime
-socket.on("host:update", (data) => {
-  if (!data) return;
-  if (!playerData) return;
-
-  playerData.isHost = playerData.id === data.hostId;
-  updateRoleLabel();
-  updateMenuButtons();
-  renderMenuPlayers(lobbyState?.players || [], lobbyState?.hostId || null);
-});
-
-//Set nama player
-nameBtn.onclick = () => {
-  if (disconnected) return;
-
-  const name = nameInput.value.trim();
-
-  if (name.length === 0) return;
-  if (!playerData) return;
-
-  socket.emit("player:setName", {
-    name: name
-  });
-
-  showControllerScreen();
-  enterFullscreen();
-  setControllerMode("lobby");
+function showJoin(message) {
   resetJoystick();
-};
-
-//Reload
-if (reloadBtn) {
-  reloadBtn.onclick = () => {
-    window.location.reload();
-  };
+  renderTrainTask(null);
+  if (menu.open) menu.close();
+  panel.hidden = true;
+  form.hidden = false;
+  playerId = null;
+  resumeToken = null;
+  byId("nameBtn").disabled = !socket.connected;
+  byId("joinStatus").textContent = message;
 }
 
-//Toggle ready
-readyBtn.onclick = () => {
-  if (disconnected) return;
-  if (controllerMode !== "lobby") return;
-
-  socket.emit("player:toggleReady");
-};
-
-//Untuk tombol A
-btnA.addEventListener("pointerdown", (e) => {
-  e.preventDefault();
-  pressA(e);
+socket.on("connect", () => {
+  if (playerId) register();
+  else showJoin("");
 });
-
-btnA.addEventListener("pointerup", (e) => {
-  e.preventDefault();
-  releaseA();
-});
-
-btnA.addEventListener("pointercancel", (e) => {
-  e.preventDefault();
-  releaseA();
-});
-
-btnA.addEventListener("pointerleave", () => {
-  releaseA();
-});
-
-//Untuk fallback sentuhan
-btnA.addEventListener("touchstart", (e) => {
-  e.preventDefault();
-  pressA(e);
-}, { passive: false });
-
-btnA.addEventListener("touchend", (e) => {
-  e.preventDefault();
-  releaseA();
-}, { passive: false });
-
-btnA.addEventListener("touchcancel", (e) => {
-  e.preventDefault();
-  releaseA();
-}, { passive: false });
-
-//Untuk tombol B
-btnB.addEventListener("pointerdown", (e) => {
-  e.preventDefault();
-  if (disconnected) return;
-  socket.emit("controller:buttonB");
-});
-
-btnB.addEventListener("touchstart", (e) => {
-  e.preventDefault();
-  if (disconnected) return;
-  socket.emit("controller:buttonB");
-}, { passive: false });
-
-//Menu toggle
-menuBtn.addEventListener("pointerup", (e) => {
-  e.preventDefault();
-  if (disconnected) return;
-  if (menuOpen) {
-    closeMenu();
-  } else {
-    openMenu();
-  }
-});
-
-menuBackdrop.onclick = () => {
-  closeMenu();
-};
-
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") {
-    closeMenu();
-  }
-});
-
-//Host back to lobby
-backToLobbyBtn.onclick = () => {
-  if (disconnected) return;
-  if (!playerData?.isHost) return;
-  if (controllerMode !== "game") return;
-
-  socket.emit("controller:requestBackToLobby");
-  closeMenu();
-};
-
-//Keluar room
-disconnectBtn.onclick = () => {
-  if (disconnected) return;
-
-  socket.emit("controller:disconnectSelf");
-  closeMenu();
-};
-
-//Saat game mulai
-socket.on("game:start", (data) => {
-  if (disconnected) return;
-
-  setControllerMode("game");
-  closeMenu();
-  resetJoystick();
-
-  if (playerData?.isHost) {
-    roleText.innerText = `${String(data.gameId).toUpperCase()} HOST`;
-  } else {
-    roleText.innerText = `${String(data.gameId).toUpperCase()} PLAYER`;
-  }
-});
-
-//Saat game selesai
-socket.on("game:end", () => {
-  if (disconnected) return;
-
-  setControllerMode("lobby");
-  closeMenu();
-  resetJoystick();
-  updateRoleLabel();
-});
-
-//Untuk update lobby
-socket.on("lobby:update", (data) => {
-  lobbyState = data || null;
-
-  if (!playerData) return;
-
-  const newIsHost = playerData.id === data.hostId;
-  playerData.isHost = newIsHost;
-
-  renderMenuPlayers(data.players || [], data.hostId || null);
-
-  if (data.phase === "botCount") {
-    setControllerMode("botCount");
-  } else if (data.phase === "mapSelect") {
-    setControllerMode("mapSelect");
-  } else if (data.currentGameId && data.phase === "inGame") {
-    setControllerMode("game");
-  } else {
-    setControllerMode("lobby");
-  }
-
-  updateRoleLabel();
-  updateMenuButtons();
-});
-
-//Saat server bilang kamu keluar room
-socket.on("controller:disconnected", (data) => {
-  showDisconnected(
-    data?.reason === "left_room"
-      ? "Kamu sudah keluar dari room. Refresh halaman untuk join lagi."
-      : "Kamu terputus dari room. Refresh halaman untuk join lagi."
-  );
-});
-
-socket.on("controller:kicked", () => {
-  showDisconnected("Kamu dikeluarkan host. Refresh halaman untuk join lagi.");
-});
-
-//Saat room penuh / info popup
-socket.on("popup:message", (message) => {
-  alert(message);
-
-  if (String(message).toLowerCase().includes("room penuh")) {
-    setControllerMode("lobby");
-    updateRoleLabel();
-  }
-});
-
-//Saat koneksi putus
 socket.on("disconnect", () => {
-  if (!disconnected) {
-    showDisconnected("Koneksi terputus. Refresh halaman untuk join lagi.");
-  }
+  resetJoystick();
+  if (playerId) render();
+  else showJoin("Koneksi terputus. Menyambung kembali…");
 });
-
-//Joystick start
-base.addEventListener("pointerdown", (e) => {
-  if (disconnected || menuOpen) return;
-  if (controllerMode === "disconnected") return;
-
-  dragging = true;
-  base.setPointerCapture(e.pointerId);
-
-  const rect = base.getBoundingClientRect();
-  centerX = rect.left + rect.width / 2;
-  centerY = rect.top + rect.height / 2;
-
-  e.preventDefault();
+socket.on("player:assigned", (player) => {
+  playerId = player.id;
+  resumeToken = player.resumeToken;
+  form.hidden = true;
+  panel.hidden = false;
+  render();
 });
+socket.on("lobby:update", (data) => {
+  if (data.phase !== lobby?.phase) resetJoystick();
+  lobby = data;
+  render();
+});
+socket.on("game:controls", (data) => {
+  if (lobby?.phase !== "inGame" || data.matchId !== lobby.currentGameMatchId) return;
+  contextControls = data;
+  render();
+});
+socket.on("popup:message", (message) => {
+  if (!playerId || form.hidden === false) showJoin(message);
+  else byId("controllerHint").textContent = message;
+});
+socket.on("controller:joinRejected", showJoin);
+socket.on("controller:kicked", () => showJoin("Host mengeluarkanmu dari room."));
+socket.on("controller:disconnected", () => showJoin("Kamu sudah keluar dari room."));
 
-//Joystick move
-base.addEventListener("pointermove", (e) => {
-  if (disconnected || menuOpen) return;
-  if (controllerMode === "disconnected") return;
-  if (!dragging) return;
+function enterFullscreen() {
+  const root = document.documentElement;
+  if (document.fullscreenElement || document.webkitFullscreenElement) return;
+  const request = root.requestFullscreen || root.webkitRequestFullscreen;
+  if (!request) return;
 
-  e.preventDefault();
-
-  let dx = e.clientX - centerX;
-  let dy = e.clientY - centerY;
-
-  const distance = Math.sqrt(dx * dx + dy * dy);
-
-  if (distance > maxDistance) {
-    dx = (dx * maxDistance) / distance;
-    dy = (dy * maxDistance) / distance;
-  }
-
-  stick.style.transform =
-    `translate(${dx}px, ${dy}px)`;
-
-  const normalizedX = dx / maxDistance;
-  const normalizedY = dy / maxDistance;
-
-  //Untuk lobby dan bot count
-  if (controllerMode === "lobby" || controllerMode === "botCount") {
-    if (normalizedX > 0.4) {
-      if (lastDirection !== "right") {
-        socket.emit("controller:move", {
-          x: 1,
-          y: 0
-        });
-        lastDirection = "right";
-      }
-    } else if (normalizedX < -0.4) {
-      if (lastDirection !== "left") {
-        socket.emit("controller:move", {
-          x: -1,
-          y: 0
-        });
-        lastDirection = "left";
-      }
-    } else {
-      lastDirection = null;
-    }
-
+  // Fullscreen saat gabung
+  try {
+    Promise.resolve(request.call(root)).catch(() => {});
+  } catch {
     return;
   }
+}
 
-  //Untuk map select
-  if (controllerMode === "mapSelect") {
-    if (normalizedY < -0.4) {
-      if (lastDirection !== "up") {
-        socket.emit("controller:move", {
-          x: 0,
-          y: -1
-        });
-        lastDirection = "up";
-      }
-    } else if (normalizedY > 0.4) {
-      if (lastDirection !== "down") {
-        socket.emit("controller:move", {
-          x: 0,
-          y: 1
-        });
-        lastDirection = "down";
-      }
-    } else {
-      lastDirection = null;
-    }
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  playerName = nameInput.value.trim();
+  if (!playerName || !socket.connected) return;
+  enterFullscreen();
+  register();
+});
+byId("nameBtn").disabled = true;
+byId("readyBtn").addEventListener("click", () => socket.emit("player:toggleReady"));
+for (const [id, action] of [["btn-a", "controller:buttonA"], ["btn-b", "controller:buttonB"]]) {
+  const button = byId(id);
+  button.addEventListener("pointerdown", (event) => {
+    if (lobby?.phase !== "inGame" || button.disabled || !socket.connected || event.button !== 0) return;
 
-    return;
-  }
-
-  //Untuk game
-  socket.emit("controller:move", {
-    x: Number(normalizedX.toFixed(2)),
-    y: Number(normalizedY.toFixed(2))
+    // Tembak sambil bergerak
+    event.preventDefault();
+    sendAction(action);
   });
-
-}, { passive: false });
-
-//Joystick release
-base.addEventListener("pointerup", () => {
+  button.addEventListener("click", (event) => {
+    if (button.disabled || !socket.connected) return;
+    if (lobby?.phase === "inGame" && (event.pointerType || event.detail > 0)) return;
+    sendAction(action);
+  });
+}
+byId("menuBtn").addEventListener("click", () => {
   resetJoystick();
+  menu.showModal();
+  byId("menuBtn").setAttribute("aria-expanded", "true");
+  render();
 });
-
-base.addEventListener("pointercancel", () => {
-  resetJoystick();
+byId("closeMenuBtn").addEventListener("click", () => menu.close());
+menu.addEventListener("close", () => byId("menuBtn").setAttribute("aria-expanded", "false"));
+byId("backToLobbyBtn").addEventListener("click", () => {
+  socket.emit("controller:requestBackToLobby");
+  menu.close();
 });
+byId("disconnectBtn").addEventListener("click", () => socket.emit("controller:disconnectSelf"));
 
-//Cegah scroll
-document.addEventListener("touchmove", function (e) {
-  e.preventDefault();
-}, { passive: false });
+function resetJoystick() {
+  if (pointer === null) return;
+  pointer = null;
+  clearTimeout(moveTimer);
+  moveTimer = null;
+  previousDirection = "";
+  stick.style.transform = "";
+  if (socket.connected) socket.emit("controller:move", { x: 0, y: 0 });
+}
 
-//Cegah lock A kalau tab pindah
-window.addEventListener("blur", releaseA);
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) releaseA();
+function moveJoystick(event) {
+  if (event.pointerId !== pointer) return;
+  const rect = base.getBoundingClientRect();
+  const travel = rect.width * 0.31;
+  const x = (event.clientX - rect.left - rect.width / 2) / travel;
+  const y = (event.clientY - rect.top - rect.height / 2) / travel;
+  const scale = Math.max(1, Math.hypot(x, y));
+  const dx = x / scale;
+  const dy = y / scale;
+  stick.style.transform = `translate(${dx * travel}px, ${dy * travel}px)`;
+  if (lobby?.phase === "inGame") {
+    pendingMove = { x: dx, y: dy };
+    if (!moveTimer) {
+      moveTimer = setTimeout(() => {
+        moveTimer = null;
+        if (socket.connected) socket.emit("controller:move", pendingMove);
+      }, 16);
+    }
+    return;
+  }
+
+  const vertical = lobby?.phase === "mapSelect";
+  const axis = vertical ? dy : dx;
+  const direction = Math.abs(axis) > 0.45 ? Math.sign(axis) : 0;
+  if (direction && previousDirection !== direction) {
+    socket.emit("controller:move", { x: vertical ? 0 : direction, y: vertical ? direction : 0 });
+  }
+  previousDirection = direction;
+}
+
+base.addEventListener("pointerdown", (event) => {
+  if (!socket.connected || pointer !== null || event.button !== 0) return;
+  pointer = event.pointerId;
+  base.setPointerCapture(pointer);
+  moveJoystick(event);
 });
+base.addEventListener("pointermove", moveJoystick);
+for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  base.addEventListener(event, (e) => { if (e.pointerId === pointer) resetJoystick(); });
+}
+window.addEventListener("blur", resetJoystick);
+document.addEventListener("visibilitychange", () => { if (document.hidden) resetJoystick(); });
