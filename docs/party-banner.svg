@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 300" role="img" aria-labelledby="title desc">
+  <title id="title">Party Console</title>
+  <desc id="desc">Banner arcade hijau dengan tank, komet, dan dua HP yang bermain bareng.</desc>
+  <defs>
+    <pattern id="paper" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="1.8" fill="#739a53" opacity=".45"/>
+    </pattern>
+  </defs>
+  <rect x="9" y="9" width="942" height="282" rx="24" fill="#223527"/>
+  <rect x="5" y="5" width="941" height="280" rx="24" fill="#add872" stroke="#223527" stroke-width="5"/>
+  <rect x="9" y="9" width="933" height="272" rx="20" fill="url(#paper)"/>
+  <path d="M28 239L99 83l14 47 69-69-16 64 55-10-83 90-10-45z" fill="#ffe57c"/>
+  <path d="M774 68l45 34 19-59 17 60 57-14-37 47 38 40-61-6-21 58-18-60-54 15 38-48z" fill="#d9ef9e"/>
+  <path d="M260 74h439m-425 151h409" stroke="#263a2a" stroke-width="3" stroke-dasharray="4 9" stroke-linecap="round"/>
+  <g font-family="Trebuchet MS, Verdana, sans-serif" text-anchor="middle">
+    <text x="481" y="150" font-size="66" font-weight="900" fill="#23382a" letter-spacing="-4">Party Console</text>
+    <text x="480" y="193" font-size="27" font-weight="700" fill="#23382a">Satu layar. Rame-rame!</text>
+  </g>
+  <g stroke="#25372a" stroke-width="5" stroke-linejoin="round" transform="translate(117 197) rotate(-13)">
+    <rect x="-58" y="-26" width="118" height="53" rx="19" fill="#365347"/>
+    <rect x="-47" y="-32" width="89" height="49" rx="12" fill="#82cf94"/>
+    <circle cx="-4" cy="-12" r="18" fill="#c5ee81"/>
+    <path d="M7-13h66v14H5z" fill="#ffe58f"/>
+    <path d="M-36 24v-8m16 9v-8m39 8v-8m17 8v-8" stroke="#a2c78b"/>
+    <circle cx="-27" cy="-12" r="3" fill="#24372a" stroke="none"/>
+  </g>
+  <g stroke="#263a2a" stroke-width="5" stroke-linejoin="round">
+    <path d="M824 55l10 19 22 3-16 15 4 21-20-10-19 10 4-21-16-15 22-3z" fill="#ffce70"/>
+    <g transform="translate(819 186) rotate(13)">
+      <rect x="-37" y="-53" width="74" height="112" rx="15" fill="#253e33"/>
+      <rect x="-28" y="-44" width="56" height="92" rx="9" fill="#e9faf0"/>
+      <path d="M-14-20h28M0-34v28" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="-11" cy="20" r="8" fill="#ffa27d"/><circle cx="12" cy="16" r="8" fill="#b4dc71"/>
+    </g>
+    <g transform="translate(887 212) rotate(-12)">
+      <rect x="-24" y="-36" width="48" height="73" rx="10" fill="#fff1bc"/>
+      <path d="M-12-9h15m-7-8V0" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="8" cy="14" r="5" fill="#f79272" stroke-width="3"/>
+    </g>
+  </g>
+</svg>

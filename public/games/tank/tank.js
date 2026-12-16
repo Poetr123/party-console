@@ -1,7 +1,4 @@
-//Untuk tank battle v2
-
-(function () {
-  console.log("Tank Battle V2 Running");
+window.gameMounts.tank = function mountTank() {
 
   const gameSocket = window.socket;
 
@@ -41,41 +38,9 @@
   const MAX_POWERUPS = 2;
   const RESPAWN_DELAY = 2500;
 
-  const POWERUP_TYPES = [
-    "shield",
-    "confusing",
-    "triple",
-    "speed",
-    "damage",
-    "heal",
-    "meteor",
-    "cruise",
-    "circle"
-  ];
-
-  const POWERUP_ICONS = {
-    shield: "🛡",
-    confusing: "🌀",
-    triple: "🔱",
-    speed: "⚡",
-    damage: "💥",
-    heal: "❤",
-    meteor: "☄",
-    cruise: "🚀",
-    circle: "◉"
-  };
-
-  const POWERUP_LABELS = {
-    shield: "Shield",
-    confusing: "Confusing",
-    triple: "Triple Bullet",
-    speed: "Speed",
-    damage: "Damage",
-    heal: "Heal",
-    meteor: "Meteor Shoot",
-    cruise: "Cruise Missile",
-    circle: "Circle Shoot"
-  };
+  const tankPowers = window.partyPowers.tank;
+  const tankPowerById = Object.fromEntries(tankPowers.map((power) => [power.id, power]));
+  const shotEffects = { triple: 5000, damage: 6000, meteor: 3000, cruise: 10000, circle: 3000 };
 
   const PLAYER_COLORS = [
     "#ff4d4d",
@@ -150,7 +115,6 @@
   let winnerEmitted = false;
 
   let frameId = null;
-  let rosterPollTimer = null;
   let saveTimer = null;
   let nextPowerupSpawnAt = Date.now() + randomRange(6000, 10000);
   let lastFrameAt = performance.now();
@@ -163,19 +127,16 @@
 
   let currentBotCount = Math.max(0, Number(startData.botCount || 0));
 
-  //Untuk cleanup game
   window.currentGameCleanup = cleanupGame;
 
-  //Untuk event game update dari screen
   const rosterUpdateHandler = (event) => {
     const data = event.detail;
     if (!data || data.gameId !== "tank") return;
 
+    currentBotCount = Math.max(0, Number(data.botCount ?? currentBotCount));
     syncRoster(Array.isArray(data.players) ? data.players : []);
-    currentBotCount = Math.max(0, Number(data.botCount || currentBotCount || 0));
   };
 
-  //Untuk finish game dari screen
   const finishHandler = (event) => {
     const data = event.detail || {};
     if (data.matchId && data.matchId !== matchId) return;
@@ -189,14 +150,12 @@
     saveSnapshot();
   };
 
-  //Untuk end game dari screen
   const endHandler = (event) => {
     const data = event.detail || {};
     if (data.matchId && data.matchId !== matchId) return;
     cleanupGame();
   };
 
-  //Untuk util
   function randomRange(min, max) {
     return Math.random() * (max - min) + min;
   }
@@ -321,7 +280,15 @@
           { x: 900, y: 840 }
         ];
 
-    const shuffled = candidates.sort(() => Math.random() - 0.5);
+    const shuffled = candidates.slice();
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = randomInt(0, i);
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    // Titik spawn cadangan
+    for (let i = 0; i < 24; i++) {
+      shuffled.push({ x: randomRange(80, WORLD_WIDTH - 80), y: randomRange(HUD_HEIGHT + 65, WORLD_HEIGHT - 65) });
+    }
 
     for (const point of shuffled) {
       const tooClose = getAliveTanks().some(
@@ -329,7 +296,7 @@
       );
 
       const blocked = MAP_OBSTACLES.some((rect) =>
-        pointInRect(point.x, point.y, rect)
+        circleRectCollision(point.x, point.y, 26, rect)
       );
 
       if (!tooClose && !blocked) {
@@ -337,10 +304,7 @@
       }
     }
 
-    return {
-      x: randomRange(220, WORLD_WIDTH - 220),
-      y: randomRange(HUD_HEIGHT + 80, WORLD_HEIGHT - 100)
-    };
+    return shuffled.find((point) => !MAP_OBSTACLES.some((rect) => circleRectCollision(point.x, point.y, 26, rect))) || candidates[0];
   }
 
 function cloneTank(tank) {
@@ -370,6 +334,7 @@ function cloneTank(tank) {
     cruiseCharges: tank.cruiseCharges,
     circleUntil: tank.circleUntil,
     stunUntil: tank.stunUntil,
+    armedShot: tank.armedShot,
     lastShotAt: tank.lastShotAt,
     shootQueueSeen: tank.shootQueueSeen || 0,
     pendingShots: tank.pendingShots || 0,
@@ -454,6 +419,7 @@ function createTankFromHuman(player, index, existing) {
     cruiseCharges: existing ? existing.cruiseCharges : 0,
     circleUntil: existing ? existing.circleUntil : 0,
     stunUntil: existing ? existing.stunUntil : 0,
+    armedShot: existing?.armedShot || null,
     lastShotAt: existing ? existing.lastShotAt : 0,
     shootQueueSeen: existing ? existing.shootQueueSeen || 0 : 0,
     pendingShots: existing ? existing.pendingShots || 0 : 0,
@@ -509,6 +475,7 @@ function createTankFromHuman(player, index, existing) {
     cruiseCharges: existing ? existing.cruiseCharges : 0,
     circleUntil: existing ? existing.circleUntil : 0,
     stunUntil: existing ? existing.stunUntil : 0,
+    armedShot: existing?.armedShot || null,
     lastShotAt: existing ? existing.lastShotAt : 0,
     shootQueueSeen: existing ? existing.shootQueueSeen || 0 : 0,
     pendingShots: existing ? existing.pendingShots || 0 : 0,
@@ -522,10 +489,14 @@ function createTankFromHuman(player, index, existing) {
 
     roster.forEach((player, index) => {
       nextHumanIds.add(player.id);
+      latestInputs.set(player.id, player.input || {});
 
       const existing = humanTanks.get(player.id);
-      const tank = createTankFromHuman(player, index, existing);
-      humanTanks.set(player.id, tank);
+      if (!existing) humanTanks.set(player.id, createTankFromHuman(player, index));
+      else {
+        existing.name = player.name;
+        existing.isHost = !!player.isHost;
+      }
     });
 
     for (const id of [...humanTanks.keys()]) {
@@ -547,17 +518,9 @@ function createTankFromHuman(player, index, existing) {
     for (let i = 0; i < targetBotCount; i++) {
       const botId = `bot-${i + 1}`;
       const existing = botTanks.get(botId);
-      const bot = createTankFromBot(i, existing);
-      botTanks.set(botId, bot);
+      if (!existing) botTanks.set(botId, createTankFromBot(i));
     }
 
-    roster.forEach((player) => {
-      const tank = humanTanks.get(player.id);
-      if (tank) {
-        tank.name = player.name;
-        tank.isHost = !!player.isHost;
-      }
-    });
   }
 
   function restoreSnapshot(snapshot, rosterPlayers) {
@@ -601,16 +564,12 @@ function createTankFromHuman(player, index, existing) {
   }
 
   function getEffectIcons(tank, now) {
-    const icons = [];
-    if (now < tank.shieldUntil) icons.push("🛡");
-    if (now < tank.confusedUntil) icons.push("🌀");
-    if (now < tank.tripleUntil) icons.push("🔱");
-    if (now < tank.speedUntil) icons.push("⚡");
-    if (now < tank.damageUntil) icons.push("💥");
-    if (now < tank.meteorUntil) icons.push("☄");
-    if (now < tank.cruiseUntil) icons.push("🚀");
-    if (now < tank.circleUntil) icons.push("◉");
-    if (now < tank.stunUntil) icons.push("⏸");
+    const icons = tankPowers.filter(({ id }) => {
+      const field = id === "confusing" ? "confusedUntil" : id + "Until";
+      return now < tank[field] && (id !== "cruise" || tank.cruiseCharges > 0);
+    }).map((power) => ({ power, waiting: false }));
+    if (tank.armedShot?.until > now) icons.push({ power: tankPowerById[tank.armedShot.id], waiting: true });
+    if (tank.stunUntil > now) icons.push({ power: { glyph: "flake", color: "#d0eeff" }, waiting: false });
     return icons;
   }
 
@@ -648,55 +607,19 @@ function createTankFromHuman(player, index, existing) {
 
   function applyPowerupEffect(tank, type) {
     const now = Date.now();
-
-    if (type === "shield") {
+    if (shotEffects[type]) {
+      tank.armedShot = { id: type, until: now + 10000 };
+    } else if (type === "shield") {
       tank.shieldUntil = Math.max(tank.shieldUntil || 0, now + 5000);
-      return;
-    }
-
-    if (type === "confusing") {
+    } else if (type === "confusing") {
       getAllTanks().forEach((other) => {
-        if (other.id === tank.id) return;
-        if (other.spectate) return;
+        if (other.id === tank.id || other.spectate) return;
         other.confusedUntil = Math.max(other.confusedUntil || 0, now + 3000);
       });
-      return;
-    }
-
-    if (type === "triple") {
-      tank.tripleUntil = Math.max(tank.tripleUntil || 0, now + 5000);
-      return;
-    }
-
-    if (type === "speed") {
+    } else if (type === "speed") {
       tank.speedUntil = Math.max(tank.speedUntil || 0, now + 6000);
-      return;
-    }
-
-    if (type === "damage") {
-      tank.damageUntil = Math.max(tank.damageUntil || 0, now + 6000);
-      return;
-    }
-
-    if (type === "heal") {
-      tank.hp = clamp((tank.hp || MAX_HP) + 3, 0, MAX_HP);
-      return;
-    }
-
-    if (type === "meteor") {
-      tank.meteorUntil = Math.max(tank.meteorUntil || 0, now + 3000);
-      return;
-    }
-
-    if (type === "cruise") {
-      tank.cruiseUntil = Math.max(tank.cruiseUntil || 0, now + 10000);
-      tank.cruiseCharges = 2;
-      return;
-    }
-
-    if (type === "circle") {
-      tank.circleUntil = Math.max(tank.circleUntil || 0, now + 3000);
-      return;
+    } else if (type === "heal") {
+      tank.hp = clamp(tank.hp + 3, 0, MAX_HP);
     }
   }
 
@@ -705,14 +628,14 @@ function createTankFromHuman(player, index, existing) {
     if (matchOver) return;
 
     const now = Date.now();
-    const type = POWERUP_TYPES[randomInt(0, POWERUP_TYPES.length - 1)];
+    const { id: type } = tankPowers[randomInt(0, tankPowers.length - 1)];
 
     for (let i = 0; i < 24; i++) {
       const x = randomRange(120, WORLD_WIDTH - 120);
       const y = randomRange(HUD_HEIGHT + 70, WORLD_HEIGHT - 90);
 
       const safeFromObstacles = !MAP_OBSTACLES.some((rect) =>
-        pointInRect(x, y, rect)
+        circleRectCollision(x, y, 42, rect)
       );
 
       const safeFromTanks = getAliveTanks().every(
@@ -780,6 +703,8 @@ function createTankFromHuman(player, index, existing) {
     victim.deaths += 1;
     victim.hp = 0;
     victim.alive = false;
+    victim.pendingShots = 0;
+    victim.armedShot = null;
 
     if (killerId) {
       const killer = findTankById(killerId);
@@ -906,6 +831,13 @@ function fireTank(tank) {
   if (now - (tank.lastShotAt || 0) < cooldown) return false;
 
   const angleBase = tank.angle;
+  if (tank.armedShot?.until > now) {
+    const { id } = tank.armedShot;
+    for (const type of Object.keys(shotEffects)) tank[type + "Until"] = 0;
+    tank[id + "Until"] = now + shotEffects[id];
+    tank.cruiseCharges = id === "cruise" ? 2 : 0;
+    tank.armedShot = null;
+  }
 
   if (now < (tank.cruiseUntil || 0) && tank.cruiseCharges > 0) {
     const usedMissile = fireCruiseMissile(tank, now, angleBase);
@@ -925,110 +857,6 @@ function fireTank(tank) {
   tank.lastShotAt = now;
   return true;
 }
-
-  function updateProjectiles(now, dt) {
-    for (let i = projectiles.length - 1; i >= 0; i--) {
-      const p = projectiles[i];
-
-      if (p.type === "missile") {
-        const owner = findTankById(p.ownerId);
-
-        let target = p.targetId ? findTankById(p.targetId) : null;
-        if (!target || !target.alive || target.spectate) {
-          const enemies = getAliveTanks().filter((t) => t.id !== p.ownerId);
-          const nearest = chooseNearestTank(owner || p, enemies);
-          target = nearest;
-          p.targetId = target ? target.id : null;
-        }
-
-        if (target) {
-          const desired = Math.atan2(target.y - p.y, target.x - p.x);
-          p.angle = turnTowards(p.angle, desired, p.turnRate || 0.08);
-        }
-
-        p.x += Math.cos(p.angle) * p.speed;
-        p.y += Math.sin(p.angle) * p.speed;
-        p.life += dt;
-
-        if (
-          p.x < 0 ||
-          p.x > WORLD_WIDTH ||
-          p.y < HUD_HEIGHT ||
-          p.y > WORLD_HEIGHT ||
-          p.life > 4000
-        ) {
-          projectiles.splice(i, 1);
-          continue;
-        }
-
-        const hitObstacle = MAP_OBSTACLES.some((rect) =>
-          pointInRect(p.x, p.y, rect)
-        );
-
-        if (hitObstacle) {
-          projectiles.splice(i, 1);
-          continue;
-        }
-
-        let hit = false;
-
-        for (const tank of getAllTanks()) {
-          if (tank.id === p.ownerId) continue;
-          if (!tank.alive || tank.spectate) continue;
-
-          if (bulletHitsTank(p, tank)) {
-            applyDamage(tank, p.damage, p.ownerId, p.stunMs || 1000);
-            projectiles.splice(i, 1);
-            hit = true;
-            break;
-          }
-        }
-
-        if (hit) continue;
-        continue;
-      }
-
-      p.x += Math.cos(p.angle) * p.speed;
-      p.y += Math.sin(p.angle) * p.speed;
-      p.life += dt * 16.67;
-
-      if (
-        p.x < 0 ||
-        p.x > WORLD_WIDTH ||
-        p.y < HUD_HEIGHT ||
-        p.y > WORLD_HEIGHT ||
-        p.life > 450
-      ) {
-        projectiles.splice(i, 1);
-        continue;
-      }
-
-      const hitObstacle = MAP_OBSTACLES.some((rect) =>
-        pointInRect(p.x, p.y, rect)
-      );
-
-      if (hitObstacle) {
-        projectiles.splice(i, 1);
-        continue;
-      }
-
-      let hit = false;
-
-      for (const tank of getAllTanks()) {
-        if (tank.id === p.ownerId) continue;
-        if (!tank.alive || tank.spectate) continue;
-
-        if (bulletHitsTank(p, tank)) {
-          applyDamage(tank, p.damage, p.ownerId);
-          projectiles.splice(i, 1);
-          hit = true;
-          break;
-        }
-      }
-
-      if (hit) continue;
-    }
-  }
 
   function chooseNearestTank(source, list) {
     let best = null;
@@ -1359,7 +1187,7 @@ function fireTank(tank) {
 
     if (currentQueue > seenQueue) {
       tank.pendingShots =
-        (tank.pendingShots || 0) + (currentQueue - seenQueue);
+        tank.alive && !tank.spectate ? 1 : 0;
       tank.shootQueueSeen = currentQueue;
     }
 
@@ -1501,10 +1329,10 @@ function fireTank(tank) {
   }
 
   function drawArena() {
-    ctx.fillStyle = "#161616";
+    ctx.fillStyle = "#162a22";
     ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
-    ctx.strokeStyle = "#1f1f1f";
+    ctx.strokeStyle = "#233b2d";
     ctx.lineWidth = 1;
 
     for (let x = 0; x <= WORLD_WIDTH; x += 50) {
@@ -1522,36 +1350,35 @@ function fireTank(tank) {
     }
 
     MAP_OBSTACLES.forEach((rect) => {
-      ctx.fillStyle = "#2a2a2a";
+      ctx.fillStyle = "#101c16";
+      ctx.fillRect(rect.x + 6, rect.y + 7, rect.w, rect.h);
+      ctx.fillStyle = "#73985b";
       ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-
-      ctx.strokeStyle = "#3d3d3d";
+      ctx.strokeStyle = "#18271b";
+      ctx.lineWidth = 4;
       ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+      ctx.fillStyle = "#a4bd76";
+      ctx.fillRect(rect.x + 5, rect.y + 5, rect.w - 10, 5);
     });
 
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 22px Arial";
-    ctx.fillText(`TANK BATTLE |  ${MAP_NAME}`, 22, 30);
+    ctx.strokeStyle = CURRENT_MAP.accent || "#c9f578";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, HUD_HEIGHT + 4, WORLD_WIDTH - 4, WORLD_HEIGHT - HUD_HEIGHT - 6);
+
+    ctx.fillStyle = CURRENT_MAP.accent || "#c9f578";
+    ctx.font = "bold 22px system-ui";
+    ctx.fillText(`TANK BATTLE  /  ${MAP_NAME}`, 22, HUD_HEIGHT + 25);
   }
 
   function drawPowerups() {
-    powerups.forEach((powerup) => {
-      const icon = POWERUP_ICONS[powerup.type] || "?";
-      const label = POWERUP_LABELS[powerup.type] || powerup.type;
-
-      ctx.beginPath();
-      ctx.fillStyle = "rgba(255,255,255,0.08)";
-      ctx.arc(powerup.x, powerup.y, 18, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "24px Arial";
-      ctx.fillText(icon, powerup.x - 10, powerup.y);
-
-      ctx.fillStyle = "#d9d9d9";
-      ctx.font = "12px Arial";
-      ctx.fillText(label, powerup.x - 22, powerup.y + 22);
-    });
+    for (const drop of powerups) {
+      const power = tankPowerById[drop.type];
+      if (!power) continue;
+      drawPowerIcon(ctx, power, drop.x, drop.y, 40);
+      ctx.fillStyle = "#f3ffdd";
+      ctx.font = "bold 15px system-ui";
+      ctx.fillText(power.name, drop.x - ctx.measureText(power.name).width / 2, drop.y + 31);
+    }
   }
 
   function drawProjectiles() {
@@ -1580,30 +1407,41 @@ function fireTank(tank) {
   function drawTank(tank, now) {
     if (!tank.alive || tank.spectate) return;
 
-    const size = 36;
-    const x = tank.x - size / 2;
-    const y = tank.y - size / 2;
-
+    ctx.save();
+    ctx.translate(tank.x, tank.y);
+    ctx.rotate(tank.angle);
+    ctx.fillStyle = "#0b1712";
+    for (const y of [-23, 13]) {
+      ctx.fillRect(-22, y, 43, 10);
+      ctx.fillStyle = "#476653";
+      for (let x = -19; x < 20; x += 8) ctx.fillRect(x, y + 2, 4, 6);
+      ctx.fillStyle = "#0b1712";
+    }
     ctx.fillStyle = tank.color;
-    ctx.fillRect(x, y, size, size);
-
-    const turretLen = 24;
-    const turretX = tank.x + Math.cos(tank.angle) * turretLen;
-    const turretY = tank.y + Math.sin(tank.angle) * turretLen;
-
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(tank.x, tank.y);
-    ctx.lineTo(turretX, turretY);
+    ctx.roundRect(-21, -15, 42, 30, 7);
+    ctx.fill();
+    ctx.strokeStyle = "#142519";
+    ctx.lineWidth = 3;
     ctx.stroke();
+    ctx.fillStyle = "#ecffb7";
+    ctx.fillRect(4, -4, 25, 8);
+    ctx.fillStyle = "#162a22";
+    ctx.beginPath();
+    ctx.arc(-3, 0, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
 
     const icons = getEffectIcons(tank, now);
-    if (icons.length > 0) {
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "18px Arial";
-      ctx.fillText(icons.join(" "), tank.x - 14, tank.y - 34);
-    }
+    icons.forEach(({ power, waiting }, index) => {
+      const x = tank.x + (index - (icons.length - 1) / 2) * 23;
+      drawPowerIcon(ctx, power, x, tank.y - 39, 23);
+      if (waiting) {
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 12px system-ui";
+        ctx.fillText("A", x + 7, tank.y - 53);
+      }
+    });
 
     ctx.fillStyle = "#ffffff";
     ctx.font = "14px Arial";
@@ -1634,21 +1472,21 @@ function fireTank(tank) {
       ctx.fillRect(x + 16, y + 16, 18, 18);
 
       ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 16px Arial";
+      ctx.font = "bold 20px system-ui";
       ctx.fillText(tank.name, x + 44, y + 25);
 
       if (tank.spectate) {
         ctx.fillStyle = "#c7c7c7";
-        ctx.font = "13px Arial";
+        ctx.font = "17px system-ui";
         ctx.fillText("SPECTATE", x + 44, y + 47);
       } else if (!tank.alive) {
         const secondsLeft = Math.max(0, ((tank.respawnAt - now) / 1000).toFixed(1));
         ctx.fillStyle = "#ffce5c";
-        ctx.font = "13px Arial";
+        ctx.font = "17px system-ui";
         ctx.fillText(`RESPAWN ${secondsLeft}s`, x + 44, y + 47);
       } else {
         ctx.fillStyle = "#ffffff";
-        ctx.font = "13px Arial";
+        ctx.font = "17px system-ui";
         ctx.fillText(
           `HP: ${tank.hp}   Kills: ${tank.score}   Deaths: ${tank.deaths}`,
           x + 44,
@@ -1691,7 +1529,7 @@ function fireTank(tank) {
   }
 
   function drawLoading(text) {
-    ctx.fillStyle = "#161616";
+    ctx.fillStyle = "#162a22";
     ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
     ctx.fillStyle = "#ffffff";
@@ -1780,60 +1618,12 @@ function fireTank(tank) {
     checkWinCondition();
   }
 
-function syncFromServer() {
-  if (cleanupCalled) return;
-
-  fetch(`/players-state?t=${Date.now()}`)
-    .then((res) => res.json())
-    .then((players) => {
-      const now = Date.now();
-
-      currentBotCount = Math.max(
-        0,
-        Number(window.currentGameStartData?.botCount || currentBotCount || 0)
-      );
-
-      const nextIds = new Set();
-
-      players.forEach((player, index) => {
-        nextIds.add(player.id);
-
-        const existing = humanTanks.get(player.id);
-        const tank = createTankFromHuman(player, index, existing);
-
-        humanTanks.set(player.id, tank);
-
-        latestInputs.set(player.id, {
-          x: Number(player.input?.x) || 0,
-          y: Number(player.input?.y) || 0,
-          shootQueue: Number(player.input?.shootQueue) || 0
-        });
-
-        if (!tank.alive && tank.respawnAt === 0 && tank.deaths < MAX_DEATHS) {
-          tank.respawnAt = now + 100;
-        }
-      });
-
-      for (const id of [...humanTanks.keys()]) {
-        if (!nextIds.has(id)) {
-          humanTanks.delete(id);
-          latestInputs.delete(id);
-        }
-      }
-
-      syncRoster(players);
-      saveSnapshot();
-    })
-    .catch((err) => {
-      console.warn("Sync roster gagal:", err);
-    });
-}
-
+  let accumulatedTime = 0;
   function loop() {
     if (cleanupCalled) return;
 
     const nowPerf = performance.now();
-    const dt = nowPerf - lastFrameAt;
+    const dt = Math.min(100, nowPerf - lastFrameAt);
     lastFrameAt = nowPerf;
 
     const now = Date.now();
@@ -1844,7 +1634,12 @@ function syncFromServer() {
       return;
     }
 
-    updateFrame(now, dt);
+    const step = 1000 / 60;
+    accumulatedTime += dt;
+    while (accumulatedTime >= step) {
+      updateFrame(now, step);
+      accumulatedTime -= step;
+    }
     draw(now);
 
     frameId = requestAnimationFrame(loop);
@@ -1876,53 +1671,19 @@ function syncFromServer() {
 
     running = true;
 
-    rosterPollTimer = setInterval(syncFromServer, 120);
     saveTimer = setInterval(saveSnapshot, 350);
 
     window.addEventListener("party-game-update", rosterUpdateHandler);
     window.addEventListener("party-game-finish", finishHandler);
     window.addEventListener("party-game-end", endHandler);
 
-    gameSocket.on("game:shoot", shootHandler);
-    gameSocket.on("game:end", endHandler);
 
     frameId = requestAnimationFrame(loop);
-  }
-
-  function shootHandler(data) {
-    if (!data) return;
-    if (data.matchId && data.matchId !== matchId) return;
-
-    const tank = findTankById(data.playerId);
-    if (!tank || !tank.alive || tank.spectate || matchOver) return;
-
-    fireTank(tank);
-    saveSnapshot();
-  }
-
-  function chooseNearestTank(source, list) {
-    let best = null;
-    let bestDistance = Infinity;
-
-    for (const tank of list) {
-      const d = distance(source.x, source.y, tank.x, tank.y);
-      if (d < bestDistance) {
-        best = tank;
-        bestDistance = d;
-      }
-    }
-
-    return best;
   }
 
   function cleanupGame() {
     if (cleanupCalled) return;
     cleanupCalled = true;
-
-    if (rosterPollTimer) {
-      clearInterval(rosterPollTimer);
-      rosterPollTimer = null;
-    }
 
     if (saveTimer) {
       clearInterval(saveTimer);
@@ -1937,8 +1698,6 @@ function syncFromServer() {
     window.removeEventListener("party-game-update", rosterUpdateHandler);
     window.removeEventListener("party-game-finish", finishHandler);
     window.removeEventListener("party-game-end", endHandler);
-    gameSocket.off("game:shoot", shootHandler);
-    gameSocket.off("game:end", endHandler);
 
     humanTanks.clear();
     botTanks.clear();
@@ -1988,4 +1747,4 @@ function syncFromServer() {
   } else {
     bootstrapGame();
   }
-})();
+};

@@ -1,280 +1,68 @@
 <div align="center">
-
-# PARTY CONSOLE
-
-### Local multiplayer party console berbasis browser  
-### Ringan, cepat, tanpa ribet, tanpa install aplikasi tambahan
-
-<br>
-
-<img src="https://readme-typing-svg.demolab.com?font=Inter&weight=600&size=24&duration=3000&pause=1000&color=00FF88&center=true&vCenter=true&width=700&lines=Local+Party+Gaming+System;Play+Together+Using+Phone+as+Controller;Offline+Ready;Fast+%2B+Lightweight+%2B+Open+Source" />
-
-<br>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/Node.js-Backend-111111?style=for-the-badge&logo=node.js&logoColor=00ff88">
-  <img src="https://img.shields.io/badge/Socket.IO-Realtime-111111?style=for-the-badge&logo=socket.io&logoColor=white">
-  <img src="https://img.shields.io/badge/Open%20Source-Community-111111?style=for-the-badge&logo=github&logoColor=white">
-  <img src="https://img.shields.io/badge/Offline-Supported-111111?style=for-the-badge&logo=wifi&logoColor=00ff88">
-</p>
-
-<br>
-
-<img src="https://capsule-render.vercel.app/api?type=waving&height=220&text=Party%20Console&fontAlign=50&fontAlignY=40&color=0:111111,100:00ff88&fontColor=ffffff&animation=fadeIn"/>
-
+  <img src="docs/party-banner.svg" width="900" alt="Party Console. Satu layar. Rame-rame!">
+  <p>HP jadi controller untuk 1–4 pemain lewat LAN atau hotspot.</p>
+  <p><a href="#setup">Cara main</a> · <a href="#preview-aplikasi">Lihat tampilan</a> · <a href="#game">Game</a> · <a href="CONTRIBUTE.md">Kontribusi</a></p>
 </div>
 
----
+## Kenapa aku bikin ini?
 
-# Tentang Project Ini
+Aku pengin main bareng di satu layar, pakai HP masing-masing buat controller. Yang aku temuin kebanyakan bayar. Giliran nemu yang gratis, lag-nya parah banget. Jadi aku bikin lah nih platform.
 
-Party Console adalah sebuah local multiplayer gaming system berbasis browser yang memungkinkan HP digunakan sebagai controller dan laptop/PC digunakan sebagai layar utama.
+Di Party Console, laptop jadi layar utama. Teman-teman tinggal scan QR dari HP yang nyambung ke jaringan yang sama.
 
-Project ini dibuat karena jujur aja...  
-main game party multiplayer sekarang makin ngeselin.
+## Preview aplikasi
 
-AirConsole?  
-Iklannya kebanyakan.
+### Layar utama
 
-PlayCloud?  
-Delay dan lag-nya kadang bikin emosi sendiri.
+![Lobby Party Console dengan katalog game, daftar pemain, dan contoh QR room](docs/party-screen.webp)
 
-Akhirnya kepikiran:
+### Controller HP
 
-> "Kenapa nggak bikin sendiri aja sekalian?"
+![Controller Party Console dengan joystick, tombol A dan B, serta tombol siap](docs/party-controller.webp)
 
-Dan dari situ lahir Party Console.
+## Setup
 
-Fokus utama project ini:
+Di komputer yang jadi layar utama, pasang Node.js 20 atau lebih baru beserta npm. Pakai Git untuk clone proyek. Internet diperlukan saat mengunduh proyek dan dependensi. Setelah itu, kamu bisa main lewat LAN atau hotspot.
 
-- ringan
-- realtime
-- minim delay
-- gampang dipakai
-- bisa dimainkan rame-rame
-- tidak perlu install aplikasi controller
-- dan yang paling penting:
-  **bisa dimainkan offline dalam satu jaringan lokal**
-
-Jadi walaupun tidak ada internet, game tetap bisa dimainkan selama device masih dalam jaringan yang sama.
-
----
-
-# Cara Kerja
-
-Sistemnya sederhana:
-
-- Laptop / PC → menjadi layar utama
-- HP → menjadi controller
-- Semua device cukup membuka browser
-- Koneksi menggunakan jaringan lokal / hotspot
-- Realtime communication menggunakan Socket.IO
-
-Tidak perlu akun.  
-Tidak perlu login.  
-Tidak perlu pairing ribet.
-
-Tinggal connect, ready, main.
-
----
-
-# Cara Menjalankan
-
-## 1. Clone Repository
-
-```bash
-git clone https://github.com/Poetr123/party-console
+```sh
+git clone https://github.com/Poetr123/party-console.git
 cd party-console
+npm ci
+npm start
 ```
 
----
+1. Buka alamat **Party Console** yang muncul di terminal pada komputer atau layar utama. Biarkan terminal server tetap berjalan.
+2. Sambungkan HP atau tablet ke LAN, Wi-Fi lokal, atau hotspot yang sama. Pindai QR di layar utama atau buka alamat **Jaringan lokal** dari terminal. Jika memindai QR tidak bisa, buka **Alamat manual** di kartu QR.
+3. Masukkan nama, pilih **Gabung lobby**, lalu tandai siap. Pemain pertama menjadi host.
+4. Host memilih game dengan joystick, lalu menekan **A** untuk membuka panduan. Kalau panduannya punya beberapa halaman, host bisa geser joystick kiri/kanan.
+5. Tekan **A** untuk melewati panduan. Untuk 1–2 pemain cukup satu persetujuan. Untuk 3–4 pemain, dua pemain berbeda harus menekan **A**. Host lalu mengatur jumlah bot dan memilih arena. Semua pemain harus siap sebelum host memulai pertandingan.
 
-## 2. Install Dependency
+Alamat utama `/` memilih mode sesuai perangkat. Jika deteksi browser keliru, buka `/screen/` untuk layar utama atau `/controller/` untuk controller. Satu proses server menjalankan satu room dengan maksimal empat peserta, termasuk bot.
 
-```bash
-npm install
-```
+### Kode room dan koneksi lokal
 
----
+Angka port itu sekalian jadi **kode room**. Tiap server dinyalakan, sistem memilih port kosong secara acak. Misalnya, di `http://192.0.2.10:34890/`, kode room-nya **34890**. Kalau masuk manual, tetap buka alamat lengkapnya. Pindai QR kalau nggak mau ketik IP dan kode room.
 
-## 3. Jalankan Server
+Kalau mau alamat yang sama setiap kali server dimulai ulang, kamu bisa memilih port tetap.
 
-```bash
-node server.js
-```
+| Terminal | Perintah |
+| --- | --- |
+| Linux / macOS | `PORT=8080 npm start` |
+| Windows PowerShell | `$env:PORT = "8080"; npm start` |
+| Windows Command Prompt | `set "PORT=8080" && npm start` |
 
----
+Jika HP tidak bisa terhubung, cek apakah kedua perangkat berada di jaringan yang sama. Gunakan IP jaringan lokal komputer saat membuka controller dari HP. `localhost` hanya berlaku pada perangkat yang menjalankan server. Jika terminal menampilkan beberapa IP, coba IP lain yang sesuai dengan jaringan HP. Cek juga apakah firewall mengizinkan port server dan apakah Wi-Fi atau hotspot mengizinkan perangkat saling terhubung.
 
-## 4. Sambungkan Semua Device ke Jaringan yang Sama
+## Game
 
-Bisa menggunakan:
+Sementara ada **5 game**. Langsung cobain sendiri dari lobby. Nanti bisa nambah pas update, kalau aku inget dan nggak lagi males. Kalau ada yang mau nyumbang game baru, gas aja.
 
-- Hotspot HP
-- WiFi rumah/sekolah
-- LAN lokal
-- Router lokal
-- bahkan tanpa internet sekalipun
+Nemu bug atau ada yang pengin dibenerin? Ikut [kontribusi](CONTRIBUTE.md) dan kirim fix-nya wkwkw.
 
-Yang penting:
-semua device berada dalam jaringan yang sama.
+Host bisa mengakhiri match lewat menu controller. Jika koneksi HP terputus saat match, biarkan halaman controller terbuka agar bisa menyambung kembali sebelum slot dilepas. Kalau tab layar utama ditutup atau koneksinya ke server putus, pertandingan berakhir. Selama server dan controller masih terhubung, pemain kembali ke lobby dan bisa mulai pertandingan baru setelah layar utama tersambung lagi.
 
----
+## Pengembangan
 
-## 5. Buka URL yang Muncul di Terminal
+Jalankan `npm run dev` agar Node.js memulai ulang server ketika modul server yang dipantau berubah. Muat ulang browser setelah mengubah HTML, CSS, atau skrip di `public/`. Saat mengubah katalog game atau data map yang dibaca server, pastikan server memuat versi terbaru. Perubahan server di tengah match akan menutup sesi yang sedang berjalan.
 
-Contoh:
-
-```txt
-Screen: http://localhost:48231/screen
-
-Controller: http://192.168.1.8:48231/controller
-```
-
----
-
-## 6. Mainkan
-
-- Buka `/screen` di laptop/PC
-- Buka `/controller` di HP masing-masing
-- Ready
-- Pilih game
-- Main
-
-Selesai.
-
----
-
-# Kenapa Port-Nya Random?
-
-Setiap server menggunakan random port secara otomatis.
-
-Tujuannya supaya:
-
-- lebih fleksibel
-- tidak bentrok dengan aplikasi lain
-- bisa menjalankan banyak room/server sekaligus dalam satu jaringan
-- terasa seperti kode room dinamis
-
----
-
-# Fitur Umum
-
-- Realtime multiplayer
-- HP sebagai controller
-- Local network gaming
-- Offline support
-- Responsive mobile controller
-- Lobby system
-- Host system
-- Kick player
-- Dynamic game loading
-- Modular game architecture
-- Random port room system
-- Open source ready
-- Minim latency
-- Full browser based
-
----
-
-# Struktur Project
-
-```txt
-party-console/
-│
-├── games/
-├── public/
-│   ├── controller/
-│   ├── screen/
-│   ├── games/
-│   ├── shared/
-│   └── core/
-│
-├── server.js
-├── games.js
-└── README.md
-```
-
----
-
-# Sistem Modular
-
-Project ini dibuat modular supaya gampang dikembangkan contributor lain.
-
-Menambahkan game baru cukup dengan:
-
-1. Membuat folder game baru
-2. Register game ke `games.js`
-3. Load game melalui `GameLoader`
-
-Tidak perlu mengubah keseluruhan engine.
-
----
-
-# Tujuan Project
-
-Project ini dibuat bukan untuk menjadi game engine super berat atau platform kompleks.
-
-Tujuannya lebih ke:
-
-> bikin pengalaman local multiplayer yang seru, cepat, ringan, dan modern.
-
-Yang penting:
-langsung connect terus langsung main dan langsung seru.
-
----
-
-# Harapan Kedepannya
-
-Semoga project ini bisa berkembang jadi:
-
-- makin modern
-- makin responsif
-- makin minim delay
-- makin modular
-- makin scalable
-- makin enak dipakai rame-rame
-- dan tetap ringan walaupun fiturnya bertambah banyak
-
-Masih banyak hal random, seru dan canggih yang pengen ditambah juga nanti wkwk.
-
----
-
-# Kontribusi
-
-Kalau mau bantu contribute:
-
-- tambah game baru
-- improve controller
-- improve UI/UX
-- optimasi latency
-- improve AI bot
-- bikin map baru
-- nambah Aset
-- atau sekadar kasih ide
-
-silakan banget.
-
-Open source berarti project ini memang dibuat supaya bisa berkembang rame-rame.
-Yaaa... Semoga bisa menyaingi Airconsole wkwkwkwkw :v
-
----
-
-# Repository
-
-## GitHub
-
-https://github.com/Poetr123/party-console
-
----
-
-<div align="center">
-
-### PARTY CONSOLE
-
-Lightweight Local Multiplayer Gaming System
-
-<br>
-
-Made with frustration, caffeine, dan rasa kesal terhadap delay dan iklan. 😡
-
-</div>
+Jalankan `npm test` untuk menguji alur room dan runtime game. Panduan struktur kode, pengujian manual, dan pengiriman pull request tersedia di [CONTRIBUTE.md](CONTRIBUTE.md).

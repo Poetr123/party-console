@@ -1,52 +1,79 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="id" data-type="software">
 <head>
-<meta charset="UTF-8">
-<title>Party Console Screen</title>
-
-<link rel="stylesheet" href="/shared/styles.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="gaming">
+  <meta name="description" content="Lima game multiplayer lokal dengan HP sebagai controller.">
+  <title>Party Console · Lobby</title>
+  <script>
+    // iPad dalam mode desktop
+    if (location.pathname === "/" && /Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1) {
+      location.replace("/controller/" + location.search + location.hash);
+    }
+  </script>
+  <link rel="icon" type="image/png" sizes="32x32" href="/shared/party-console-favicon.png">
+  <link rel="stylesheet" href="/shared/styles.css">
 </head>
+<body class="screen-page">
+  <main id="screen">
+    <header id="header">
+      <div class="lobby-top"><span class="brand"><img class="brand-mark" src="/shared/party-console-logo.png" width="48" height="48" alt=""><span>Party Console</span></span><span id="connectionStatus" role="status">Menyambung…</span></div>
+      <div class="lobby-hero" data-enter>
+        <span class="hero-zap" aria-hidden="true"></span>
+        <div>
+          <h1>Satu layar.<br><em>Rame-rame!</em></h1>
+        </div>
+        <div class="join-card">
+          <div>
+            <h2>Pindai &amp; main!</h2>
+            <p>Gunakan kamera HP di jaringan yang sama.</p>
+            <details id="manualInvite" hidden>
+              <summary>Alamat manual</summary>
+              <a id="controllerLink"></a>
+            </details>
+            <p id="inviteStatus" role="status">Menyiapkan QR…</p>
+          </div>
+          <img id="roomQr" width="160" height="160" alt="Kode QR untuk membuka controller" hidden>
+        </div>
+      </div>
+    </header>
 
-<body>
+    <div id="lobbySection">
+      <section class="games-section" aria-labelledby="gamesTitle">
+        <div class="section-heading"><h2 id="gamesTitle">Pilih arena</h2><p>Joystick host · A lanjut</p></div>
+        <div id="gameRow"></div>
+      </section>
+      <section class="players-section" aria-labelledby="playersTitle">
+        <div class="section-heading"><h2 id="playersTitle">Pemain</h2><p id="playerCount">0 / 4</p></div>
+        <div id="lobby">
+          <div class="player-slot" id="slot-0">Slot kosong</div>
+          <div class="player-slot" id="slot-1">Slot kosong</div>
+          <div class="player-slot" id="slot-2">Slot kosong</div>
+          <div class="player-slot" id="slot-3">Slot kosong</div>
+        </div>
+      </section>
+    </div>
 
-<div id="screen">
+    <div id="setupOverlay" style="display:none">
+      <section id="setupCard" aria-labelledby="setupTitle">
+        <h2 id="setupTitle"></h2>
+        <p id="setupSubtitle"></p>
+        <div id="setupBody"></div>
+        <p id="setupHint"></p>
+      </section>
+    </div>
 
-<div id="header">
-  <h1>LOCAL PARTY CONSOLE</h1>
-  <div id="ip"></div>
-</div>
+    <div id="notice" role="status"></div>
+    <div id="gameContainer"></div>
+  </main>
 
-<div id="lobbySection">
-  <h2>PLAYERS</h2>
-
-  <div id="lobby">
-    <div class="player-slot" id="slot-0"></div>
-    <div class="player-slot" id="slot-1"></div>
-    <div class="player-slot" id="slot-2"></div>
-    <div class="player-slot" id="slot-3"></div>
-  </div>
-
-  <h2>GAMES</h2>
-  <div id="gameRow"></div>
-</div>
-
-<div id="setupOverlay" style="display:none">
-  <div id="setupCard">
-    <div id="setupTitle"></div>
-    <div id="setupSubtitle"></div>
-    <div id="setupBody"></div>
-    <div id="setupHint"></div>
-  </div>
-</div>
-
-<div id="gameContainer"></div>
-
-</div>
-
-<script src="/socket.io/socket.io.js"></script>
-<script src="/shared/tankMaps.js"></script>
-<script src="/core/gameLoader.js"></script>
-<script src="screen.js"></script>
-
+  <script src="/socket.io/socket.io.js" defer></script>
+  <script src="/shared/powerups.js" defer></script>
+  <script src="/screen/previews.js" defer></script>
+  <script src="/core/arcadeMatch.js" defer></script>
+  <script src="/core/gameLoader.js" defer></script>
+  <script src="/screen/screen.js" defer></script>
 </body>
 </html>
