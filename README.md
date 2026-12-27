@@ -6,7 +6,7 @@
 
 ## Kenapa aku bikin ini?
 
-Aku pengin main bareng di satu layar, pakai HP masing-masing buat controller. Yang aku temuin kebanyakan bayar. Giliran nemu yang gratis, lag-nya parah banget. Jadi aku bikin lah nih platform.
+Aku pingin main bareng di satu layar, pakai HP masing-masing buat controller. Yang aku temuin kebanyakan bayar. Giliran nemu yang gratis, lag-nya parah banget. Jadi aku bikin lah nih platform.
 
 Di Party Console, laptop jadi layar utama. Teman-teman tinggal scan QR dari HP yang nyambung ke jaringan yang sama.
 
@@ -55,7 +55,7 @@ Jika HP tidak bisa terhubung, cek apakah kedua perangkat berada di jaringan yang
 
 ## Game
 
-Sementara ada **5 game**. Langsung cobain sendiri dari lobby. Nanti bisa nambah pas update, kalau aku inget dan nggak lagi males. Kalau ada yang mau nyumbang game baru, gas aja.
+Sementara ada **6 game**. Langsung cobain sendiri dari lobby. Nanti bisa nambah pas update, kalau aku inget dan nggak lagi males. Kalau ada yang mau nyumbang game baru, gas aja.
 
 Nemu bug atau ada yang pengin dibenerin? Ikut [kontribusi](CONTRIBUTE.md) dan kirim fix-nya wkwkw.
 

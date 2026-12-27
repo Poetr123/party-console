@@ -205,3 +205,49 @@ test("Host membalik halaman video Kereta tanpa melewati persetujuan panduan", ()
   player.receive("controller:move", { x: -1, y: 0 });
   assert.equal(room.last("lobby:update").guide.page, 0);
 });
+
+test("Bola Ribut masuk ke pengaturan sendiri dan meneruskan input hanya untuk pertandingan aktif", () => {
+  const room = makeRoom();
+  const screen = room.open("screen");
+  const phone = room.open("phone");
+  const stranger = room.open("stranger");
+  register(screen, "screen");
+  register(phone, "controller", { name: "Ari" });
+  const playerId = room.last("player:assigned").id;
+  const guest = room.open("guest");
+  register(guest, "controller", { name: "Dita" });
+  for (let i = 0; i < 5; i++) {
+    room.advance();
+    phone.receive("controller:move", { x: 1, y: 0 });
+  }
+  pressA(phone);
+  assert.equal(room.last("lobby:update").phase, "guide");
+  pressA(guest);
+  assert.equal(room.last("lobby:update").phase, "mapSelect");
+  pressA(phone);
+  assert.equal(room.last("popup:message"), "Semua player harus READY!");
+  assert.equal(room.last("game:start"), undefined);
+  phone.receive("player:toggleReady");
+  guest.receive("player:toggleReady");
+  pressA(guest);
+  assert.equal(room.last("game:start"), undefined);
+  pressA(phone);
+  const start = room.last("game:start");
+  assert.equal(start.gameId, "bola");
+  assert.equal(room.last("lobby:update").phase, "inGame");
+  const payload = { matchId: start.matchId, key: "x", down: true };
+  stranger.receive("controller:football", payload);
+  phone.receive("controller:football", { ...payload, matchId: "lama" });
+  assert.equal(room.last("football:button"), undefined);
+  phone.receive("controller:move", { x: 0.5, y: -0.3 });
+  phone.receive("controller:football", payload);
+  const event = room.last("football:button", "screen");
+  assert.equal(event.playerId, playerId);
+  assert.equal(event.key, "x");
+  assert.equal(event.down, true);
+  assert.equal(event.y, -0.3);
+  phone.receive("controller:football", { ...payload, down: false });
+  assert.equal(room.last("football:button", "screen").down, false);
+  screen.receive("game:controls", { matchId: start.matchId, playerId, switch: "Ganti pemain", sprint: "Sprint" });
+  assert.equal(room.last("game:controls", "phone").switch, "Ganti pemain");
+});

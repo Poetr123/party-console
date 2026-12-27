@@ -87,5 +87,26 @@ module.exports = [
     mapChoices: () => train.maps,
     resolveMap: train.getMap,
     client: { styles: [], scripts: ["tasks", "rules", "render", "train"].map((name) => `/games/train/${name}.js`) }
+  },
+  {
+    id: "bola",
+    name: "Bola Ribut",
+    description: "11 lawan 11, satu ruangan ribut.",
+    controls: ["Umpan", "Terobosan"],
+    playable: true,
+    guidePages: [
+      { title: "Pilih tim dan susun formasi", video: "/games/bola/formasi.mp4", videoFallback: "/games/bola/formasi.webm",
+        text: "Main sendiri, 1 lawan 1, 1 lawan 2, atau 2 lawan 2. Bot mengisi pemain yang sedang lepas dari fokus.",
+        steps: ["Host mengatur durasi. Kedua tim mulai dengan 4-3-3.", "Kapten memakai joystick dan × untuk memindahkan pemain. □ mengganti preset, ○ kembali.", "Semua pemain tekan △ sebelum kickoff. Saat jeda babak, host bisa buka formasi dan kedua tim tekan △ untuk lanjut."] },
+      { title: "Atur arah dan tenaga umpan", video: "/games/bola/umpan.mp4", videoFallback: "/games/bola/umpan.webm",
+        text: "Arahkan joystick ke rekan atau ruang kosong sambil mengumpan. Tap untuk umpan dekat. Bar penuh dalam 0,85 detik.",
+        steps: ["× umpan pendek, △ terobosan, ○ umpan lambung.", "Tahan □ untuk mengisi tenaga tembakan. Tahan R1 sambil mengarahkan joystick untuk sprint.", "Fokus berpindah saat umpan dilepas. Pakai L1 untuk memilih rekan di dekat bola."] },
+      { title: "Rebut bola dan jaga kaki", video: "/games/bola/tackle.mp4", videoFallback: "/games/bola/tackle.webm",
+        text: "Tahan × untuk menekan, tekan × dua kali untuk merebut bola, atau tekan ○ untuk sliding.",
+        steps: ["Tahan □ untuk meminta rekan ikut menekan. Tahan △ untuk memajukan kiper.", "Tackle telat bisa berbuah kartu. Pelanggaran di kotak sendiri bisa berujung penalti.", "Saat replay mulai, tekan × untuk skip. Kedua tim harus setuju."] }
+    ],
+    mapChoices: () => [{ id: "kampung", name: "Stadion Kampung" }],
+    resolveMap() { return this.mapChoices()[0]; },
+    client: { styles: [], scripts: ["roster", "rules", "stadium", "setup", "render", "bola"].map((name) => `/games/bola/${name}.js`) }
   }
 ];

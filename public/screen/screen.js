@@ -67,6 +67,7 @@ function setGameVisible(visible) {
 }
 
 function setSetupVisible(visible) {
+  if (!visible) clearGameGuide(document.getElementById("setupBody"));
   const setupOverlay =
     document.getElementById("setupOverlay");
 
@@ -190,7 +191,7 @@ function renderSetupOverlay(data) {
     return;
   }
 
-  delete setupBody.dataset.guideGame;
+  clearGameGuide(setupBody);
   if (phase === "lobby" || phase === "inGame") {
     setSetupVisible(false);
     return;
@@ -222,7 +223,7 @@ function renderSetupOverlay(data) {
     if (!selectedMap) return;
 
     setupTitle.textContent = "Pilih arena";
-    setupSubtitle.textContent = "Joystick atas/bawah · Pilih arena";
+    setupSubtitle.textContent = choices.length > 1 ? "Joystick atas/bawah · Pilih arena" : "";
     setupHint.textContent = "A mulai · B kembali · Semua pemain harus siap";
     const miniMap = selectedMap.random ? null : selectedMap;
     const mapWidth = miniMap?.width || miniMap?.worldWidth || 1800;

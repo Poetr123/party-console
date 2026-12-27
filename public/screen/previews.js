@@ -393,9 +393,9 @@ function createGamePreview(game) {
   art.className = "game-art";
   art.dataset.art = game.id;
   art.setAttribute("aria-hidden", "true");
-  if (game.id === "train") {
+  if (["train", "bola"].includes(game.id)) {
     const image = document.createElement("img");
-    image.src = "/games/train/thumbnail.jpg";
+    image.src = `/games/${game.id}/thumbnail.jpg`;
     image.alt = "";
     art.append(image);
   }
@@ -416,25 +416,76 @@ function createGamePreview(game) {
   return art;
 }
 
+function clearGameGuide(container) {
+  if (!container?.dataset.guideGame) return;
+  const video = container.querySelector("video");
+  container.replaceChildren();
+  delete container.dataset.guideGame;
+  if (video) {
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+  }
+}
+
 function renderGameGuide(container, game, pageIndex = 0) {
   const key = game.id + ":" + pageIndex;
-  if (container.dataset.guideGame === key) {
-    const currentVideo = container.querySelector("video");
-    if (currentVideo?.paused && !currentVideo.dataset.started) currentVideo.play().catch(() => {});
-    return;
-  }
+  if (container.dataset.guideGame === key) return;
+  clearGameGuide(container);
   container.dataset.guideGame = key;
   container.replaceChildren();
   const page = game.guidePages?.[pageIndex];
   if (page) {
     const frame = document.createElement("div");
     frame.className = "guide-video-page";
+    const media = document.createElement("div");
+    media.className = "guide-video-media";
     const video = document.createElement("video");
-    video.src = page.video;
-    video.poster = "/games/train/preview.jpg";
-    video.autoplay = video.muted = video.loop = video.playsInline = video.controls = true;
+    video.poster = game.id === "bola" ? "/games/bola/thumbnail.jpg" : "/games/train/preview.jpg";
+    video.autoplay = video.defaultMuted = video.muted = video.loop = video.playsInline = video.controls = true;
+    video.preload = "auto";
     video.setAttribute("aria-label", page.title);
-    video.addEventListener("playing", () => { video.dataset.started = "1"; });
+
+    const play = document.createElement("button");
+    play.type = "button";
+    play.className = "secondary guide-video-play";
+    play.textContent = "Putar video";
+    const feedback = document.createElement("p");
+    feedback.className = "guide-video-feedback";
+    feedback.setAttribute("role", "status");
+    feedback.hidden = true;
+    let triedFallback = false;
+
+    function playVideo() {
+      video.play().catch(() => { play.hidden = !video.paused; });
+    }
+
+    video.addEventListener("playing", () => {
+      play.hidden = true;
+      feedback.hidden = true;
+    });
+    video.addEventListener("pause", () => { play.hidden = false; });
+    video.addEventListener("error", () => {
+      if (!video.isConnected) return;
+      if (!triedFallback && page.videoFallback) {
+        triedFallback = true;
+        video.src = page.videoFallback;
+        playVideo();
+        return;
+      }
+      play.textContent = "Coba putar lagi";
+      play.hidden = false;
+      feedback.textContent = "Video belum bisa dimuat. Panduan tertulis tetap tersedia.";
+      feedback.hidden = false;
+    });
+    play.addEventListener("click", () => {
+      if (video.error) {
+        triedFallback = false;
+        video.src = page.video;
+      }
+      playVideo();
+    });
+    media.append(video, play, feedback);
     const body = document.createElement("div");
     const title = document.createElement("h3");
     title.textContent = page.title;
@@ -447,9 +498,10 @@ function renderGameGuide(container, game, pageIndex = 0) {
       steps.append(item);
     }
     body.append(title, rules, steps);
-    frame.append(video, body);
+    frame.append(media, body);
     container.append(frame);
-    video.play().catch(() => {});
+    video.src = page.video;
+    playVideo();
     return;
   }
 

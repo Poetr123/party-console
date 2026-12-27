@@ -24,14 +24,18 @@
     <section id="controllerScreen" hidden aria-label="Controller permainan">
       <p id="controllerHint" role="status"></p>
       <div id="controllerBody">
+        <button id="btn-switch" class="football-shoulder" type="button" hidden><strong>L1</strong><span></span></button>
+        <button id="btn-sprint" class="football-shoulder" type="button" hidden><strong>R1</strong><span></span></button>
         <div id="joystickBase" aria-label="Joystick sentuh">
           <span aria-hidden="true">✛</span>
           <div id="joystickStick"></div>
         </div>
         <section id="trainTask" aria-label="Tugas kru" hidden></section>
         <div id="actionButtons">
-          <button id="btn-b" type="button"><strong>B</strong><span></span></button>
-          <button id="btn-a" type="button"><strong>A</strong><span></span></button>
+          <button id="btn-b" type="button"><strong data-football="△" data-default="B">B</strong><span></span></button>
+          <button id="btn-x" type="button" hidden><strong>□</strong><span></span></button>
+          <button id="btn-y" type="button" hidden><strong>○</strong><span></span></button>
+          <button id="btn-a" type="button"><strong data-football="×" data-default="A">A</strong><span></span></button>
         </div>
       </div>
       <div class="controller-footer">

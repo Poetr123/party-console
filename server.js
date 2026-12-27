@@ -92,6 +92,7 @@ function publicPlayer(player) {
     name: player.name,
     isHost: player.isHost,
     isReady: player.isReady,
+    ...(room.currentGame?.id === "bola" && { connected: Boolean(player.socketId) }),
     input: {
       x: player.input?.x ?? 0,
       y: player.input?.y ?? 0,
@@ -103,7 +104,7 @@ function publicPlayer(player) {
 
 function allPlayersReady() {
   if (room.players.length === 0) return false;
-  return room.players.every((p) => p.isReady);
+  return room.players.every((p) => p.isReady && p.socketId);
 }
 
 function getBotLimits() {
@@ -140,12 +141,14 @@ function getSetupState() {
   };
 }
 
+const readyWarning = "Semua player harus READY!";
+
 function broadcastLobby() {
   const required = room.players.length > 2 ? 2 : 1;
   const votes = room.players.filter((player) => room.guideVotes.has(player.id)).map((player) => player.id);
   if (room.phase === "guide" && votes.length >= required) {
-    room.phase = "botCount";
     room.guideVotes.clear();
+    room.phase = room.setup.gameId === "bola" ? "mapSelect" : "botCount";
   }
   io.emit("lobby:update", {
     players: room.players.map(publicPlayer),
@@ -334,6 +337,7 @@ io.on("connection", (socket) => {
         socket.data.role = "controller";
         socket.emit("player:assigned", { ...publicPlayer(returning), resumeToken: returning.resumeToken });
         broadcastLobby();
+        if (room.currentGame?.id === "bola") broadcastGameState();
         return;
       }
       if (room.currentGame) {
@@ -497,7 +501,7 @@ io.on("connection", (socket) => {
     if (!player) return;
 
     if (room.currentGame) {
-      if (room.matchEnding) return;
+      if (room.matchEnding || room.currentGame.id === "bola") return;
       player.input.shootQueue++;
       broadcastGameState();
       return;
@@ -540,7 +544,7 @@ io.on("connection", (socket) => {
 
     if (room.phase === "mapSelect") {
       if (room.players.length === 0 || !allPlayersReady()) {
-        io.emit("popup:message", "Semua player harus READY!");
+        io.emit("popup:message", readyWarning);
         return;
       }
 
@@ -553,7 +557,7 @@ io.on("connection", (socket) => {
     const player = room.players.find((p) => p.socketId === socket.id);
     if (!player) return;
     if (room.currentGame) {
-      if (!room.matchEnding && games.find((game) => game.id === room.currentGame.id)?.controls[1]) {
+      if (!room.matchEnding && room.currentGame.id !== "bola" && games.find((game) => game.id === room.currentGame.id)?.controls[1]) {
         player.input.altQueue++;
         broadcastGameState();
       }
@@ -561,13 +565,13 @@ io.on("connection", (socket) => {
     }
     if (player.id !== room.hostId) return;
 
-    if (room.phase === "mapSelect") {
+    if (room.phase === "mapSelect" && room.setup.gameId !== "bola") {
       room.phase = "botCount";
       broadcastLobby();
       return;
     }
 
-    if (room.phase === "botCount") {
+    if (room.phase === "botCount" || room.phase === "mapSelect") {
       room.guideVotes.clear();
       room.guidePage = 0;
       room.phase = "guide";
@@ -645,14 +649,25 @@ io.on("connection", (socket) => {
     io.to(screenId).emit("train:task-input", { matchId: data.matchId, playerId: player.id, id: data.id, choice, points });
   });
 
+  socket.on("controller:football", (data) => {
+    if (room.currentGame?.id !== "bola" || room.matchEnding ||
+        data?.matchId !== room.currentGame.matchId ||
+        !["a", "b", "x", "y", "switch", "sprint"].includes(data.key) || typeof data.down !== "boolean") return;
+    const player = room.players.find((entry) => entry.socketId === socket.id);
+    if (!player) return;
+    io.to(screenId).emit("football:button", { matchId: data.matchId, playerId: player.id, key: data.key, down: data.down, cancel: data.cancel === true, x: player.input.x, y: player.input.y });
+  });
+
   socket.on("game:controls", (data) => {
-    if (socket.id !== screenId || room.currentGame?.id !== "train" ||
+    if (socket.id !== screenId || !["train", "bola"].includes(room.currentGame?.id) ||
         room.matchEnding || data?.matchId !== room.currentGame.matchId) return;
     const player = room.players.find((entry) => entry.id === data.playerId);
     if (!player?.socketId) return;
     const label = (value, max) => typeof value === "string" ? value.slice(0, max) : null;
     io.to(player.socketId).emit("game:controls", {
       matchId: data.matchId, a: label(data.a, 24), b: label(data.b, 24), hint: label(data.hint, 90),
+      ...(room.currentGame.id === "bola" && { x: label(data.x, 24), y: label(data.y, 24),
+        switch: label(data.switch, 24), sprint: label(data.sprint, 24) }),
       task: Number.isSafeInteger(data.task?.id) && ["engine", "signal", "knot"].includes(data.task.kind) ? {
         id: data.task.id, kind: data.task.kind, title: label(data.task.title, 36),
         instruction: label(data.task.instruction, 75), progress: data.task.progress, total: data.task.total

@@ -67,3 +67,12 @@ test("Game tanpa drawer tidak mendapatkan anak preview", () => {
   const art = screen.createGamePreview({ id: "unknown" });
   assert.equal(art.children.length, 0);
 });
+
+test("Thumbnail dan video panduan Bola Ribut tersedia di server lokal", () => {
+  const game = require("../games").find(({ id }) => id === "bola");
+  const art = screen.createGamePreview(game);
+  assert.equal(art.children[0].src, "/games/bola/thumbnail.jpg");
+  for (const file of [art.children[0].src, ...game.guidePages.flatMap((page) => [page.video, page.videoFallback])]) {
+    assert.ok(fs.statSync(path.join(__dirname, "../public", file)).size > 0);
+  }
+});
